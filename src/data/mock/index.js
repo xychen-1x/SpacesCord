@@ -328,11 +328,18 @@ export const mockServices = Object.freeze({
   settings: {
     current: () => {
       const record = clone(state.settings.find((item) => item.user_id === state.currentUserId) ?? null);
-      if (!record) return null;
+      const defaults = {
+        user_id: state.currentUserId, dm_enabled: true, friend_enabled: true,
+        mention_enabled: true, reply_enabled: true, invite_enabled: true,
+        call_enabled: true, event_enabled: true, announcement_enabled: true,
+        quiet_hours_enabled: false, quiet_hours_start: "22:00:00",
+        quiet_hours_end: "07:00:00", timezone: "UTC"
+      };
+      const base = record ? { ...defaults, ...record } : defaults;
       try {
         const saved = globalThis.sessionStorage?.getItem(`spacescord:mock-settings:${state.currentUserId}`);
-        return saved ? { ...record, ...JSON.parse(saved) } : record;
-      } catch { return record; }
+        return saved ? { ...base, ...JSON.parse(saved) } : base;
+      } catch { return base; }
     },
     update: (changes) => {
       const allowed = ["dm_enabled","friend_enabled","mention_enabled","reply_enabled","invite_enabled","call_enabled","event_enabled","announcement_enabled","quiet_hours_enabled","quiet_hours_start","quiet_hours_end","timezone"];
