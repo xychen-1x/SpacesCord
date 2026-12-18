@@ -308,19 +308,42 @@ export const mockServices = Object.freeze({
     messages: (channelId) => listRecords("channelMessages", (item) => item.channel_id === channelId).sort((a, b) => a.created_at.localeCompare(b.created_at))
   },
   notifications: {
-    list: () => listRecords("notifications", (item) => item.user_id === state.currentUserId && !item.archived_at).sort((a, b) => b.created_at.localeCompare(a.created_at)),
-    unreadCount: () => state.notifications.filter((item) => item.user_id === state.currentUserId && !item.read_at && !item.archived_at).length,
-    markRead: (id) => updateRecord("notifications", id, { read_at: new Date().toISOString() }),
+    list: () => listRecords("notifications", (item) => item.user_id === state.currentUserId && !item.archived_at)
+      .sort((a,b) => new Date(b.created_at)-new Date(a.created_at)),
+    unreadCount: () => state.notifications.filter((item) => item.user_id === state.currentUserId && !item.archived_at && !item.read_at).length,
+    markRead: (id) => {
+      const item = state.notifications.find((record) => record.id === id && record.user_id === state.currentUserId);
+      return item ? updateRecord("notifications", id, { read_at: item.read_at || new Date().toISOString() }) : null;
+    },
     markAllRead: () => {
       const now = new Date().toISOString();
-      return state.notifications.filter((item) => item.user_id === state.currentUserId && !item.read_at && !item.archived_at).map((item) => updateRecord("notifications", item.id, { read_at: now }));
+      let count = 0;
+      for (const item of state.notifications.filter((record) => record.user_id === state.currentUserId && !record.archived_at && !record.read_at)) {
+        updateRecord("notifications", item.id, { read_at: now });
+        count++;
+      }
+      return count;
     }
   },
   settings: {
-    current: () => clone(state.settings.find((item) => item.user_id === state.currentUserId) ?? null),
+    current: () => {
+      const record = clone(state.settings.find((item) => item.user_id === state.currentUserId) ?? null);
+      if (!record) return null;
+      try {
+        const saved = globalThis.sessionStorage?.getItem(`spacescord:mock-settings:${state.currentUserId}`);
+        return saved ? { ...record, ...JSON.parse(saved) } : record;
+      } catch { return record; }
+    },
     update: (changes) => {
+      const allowed = ["dm_enabled","friend_enabled","mention_enabled","reply_enabled","invite_enabled","call_enabled","event_enabled","announcement_enabled","quiet_hours_enabled","quiet_hours_start","quiet_hours_end","timezone"];
+      const safe = Object.fromEntries(Object.entries(changes).filter(([key]) => allowed.includes(key)));
       const record = state.settings.find((item) => item.user_id === state.currentUserId);
-      return record ? updateRecord("settings", record.id, changes) : createRecord("settings", { user_id: state.currentUserId, ...changes });
+      const updated = record ? updateRecord("settings", record.id, safe) : createRecord("settings", { user_id: state.currentUserId, ...safe });
+      try {
+        const current = mockServices.settings.current();
+        globalThis.sessionStorage?.setItem(`spacescord:mock-settings:${state.currentUserId}`, JSON.stringify({ ...current, ...safe }));
+      } catch { /* session storage may be unavailable */ }
+      return updated;
     }
   }
 });
