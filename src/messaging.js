@@ -612,6 +612,7 @@ async function setupLiveConversation(conversationId) {
 async function loadMessages(conversationId, preserveScroll = false) {
   if (!conversationId || !currentUser || activeConversationId !== conversationId) return;
   if (currentUser.isMockUser) {
+    hasMoreMessages = false;
     const conversation = conversationCache.find((item) => item.id === conversationId);
     if (!conversation || !conversation.participant_ids.includes(currentUser.id)) {
       setComposerFeedback('This conversation is no longer available.', 'error');
@@ -686,7 +687,7 @@ async function loadMessages(conversationId, preserveScroll = false) {
 }
 
 async function loadOlderMessages() {
-  if (!hasMoreMessages || loadingOlderMessages || !activeConversationId || !loadedMessages.length) return;
+  if (currentUser?.isMockUser || !hasMoreMessages || loadingOlderMessages || !activeConversationId || !loadedMessages.length) return;
   const conversationId = activeConversationId;
   const list = $('#chat-message-list');
   if (!list) return;
@@ -738,6 +739,10 @@ async function jumpToMessage(messageId) {
   if (!messageId || !activeConversationId) return;
   const conversationId = activeConversationId;
   let target = loadedMessages.find((message) => message.id === messageId);
+  if (!target && currentUser?.isMockUser) {
+    setComposerFeedback('That message is not in the current local history.', 'error');
+    return;
+  }
   if (!target) {
     const { data: found, error: foundError } = await supabase.from('messages')
       .select('id,conversation_id,sender_id,content,message_type,reply_to_id,created_at,edited_at,deleted_at')
