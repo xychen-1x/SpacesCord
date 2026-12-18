@@ -17,6 +17,7 @@ const seed = {
   users: [
     {
       id: "user_aevryn",
+      email: "aevryn@spacescord.local",
       username: "aevryn",
       display_name: "Aevryn",
       avatar_url: null,
@@ -27,6 +28,7 @@ const seed = {
     },
     {
       id: "user_nova",
+      email: "nova@spacescord.local",
       username: "nova",
       display_name: "Nova",
       avatar_url: null,
@@ -37,6 +39,7 @@ const seed = {
     },
     {
       id: "user_kael",
+      email: "kael@spacescord.local",
       username: "kael",
       display_name: "Kael",
       avatar_url: null,
@@ -47,6 +50,7 @@ const seed = {
     },
     {
       id: "user_lyra",
+      email: "lyra@spacescord.local",
       username: "lyra",
       display_name: "Lyra",
       avatar_url: null,
