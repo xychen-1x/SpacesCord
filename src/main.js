@@ -430,10 +430,7 @@ async function searchFriendProfiles(query) {
     }
     const friends = new Set(mockServices.friends.list().map((profile) => profile.id));
     const requests = mockServices.friends.requests();
-    const blocked = new Set([
-      ...mockServices.friends.blocked().map((profile) => profile.id),
-      ...mockServices.users.list((profile) => false).map((profile) => profile.id)
-    ]);
+    const blocked = new Set(profiles.filter((profile) => mockServices.friends.isBlocked(profile.id)).map((profile) => profile.id));
     const rows = profiles.map((profile) => {
       const sent = requests.some((item) => item.sender_id === currentUser.id && item.receiver_id === profile.id);
       const received = requests.some((item) => item.sender_id === profile.id && item.receiver_id === currentUser.id);
