@@ -295,6 +295,8 @@ export const mockServices = Object.freeze({
     },
     direct: (targetUserId) => {
       if (!state.users.some((user) => user.id === targetUserId) || targetUserId === state.currentUserId) throw new Error("That user is unavailable.");
+      if (!mockServices.friends.list().some((user) => user.id === targetUserId)) throw new Error("You can only start a direct message with a friend.");
+      if (mockServices.friends.isBlocked(targetUserId)) throw new Error("Direct messages are unavailable for this user.");
       const existing = state.conversations.find((item) => item.type === "direct" && item.participant_ids.includes(state.currentUserId) && item.participant_ids.includes(targetUserId));
       if (existing) return clone(existing);
       const now = new Date().toISOString();
