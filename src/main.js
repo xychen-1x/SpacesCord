@@ -1,5 +1,7 @@
 import "./style.css";
-import { isSupabaseConfigured, supabase } from "./lib/supabase.js";
+import { supabase } from "./lib/supabase.js";
+import { mockAuth } from "./services/auth.mock.js";
+import { mockServices } from "./data/mock/index.js";
 import { renderMessagesView, initializeMessaging, activateMessagesView, setMessagingUser } from "./messaging.js";
 import { renderCommunitiesView, activateCommunitiesView, cleanupCommunities } from "./communities.js";
 
@@ -164,7 +166,15 @@ function setupNotificationsRealtime(userId) {
 
 async function refreshNotificationBadge() {
   const badge = $("#inbox-unread-badge");
-  if (!badge || !supabase || !currentUser) return;
+  if (!badge || !currentUser) return;
+  if (currentUser.isMockUser) {
+    unreadNotificationCount = mockServices.notifications.unreadCount();
+    badge.textContent = unreadNotificationCount > 99 ? "99+" : String(unreadNotificationCount);
+    badge.hidden = unreadNotificationCount === 0;
+    $("#inbox-button")?.setAttribute("aria-label", unreadNotificationCount ? `Inbox, ${unreadNotificationCount} unread notifications` : "Inbox");
+    return;
+  }
+  if (!supabase) return;
   const { count, error } = await supabase
     .from("notifications")
     .select("id", { count: "exact", head: true })
@@ -447,7 +457,17 @@ let settingsTab = "account";
 let usernameCheckTimer = null;
 
 async function loadAccountProfile() {
-  if (!supabase || !currentUser) return;
+  if (!currentUser) return;
+  if (currentUser.isMockUser) {
+    const data = mockServices.users.get(currentUser.id);
+    if (!data) return;
+    accountProfile = data;
+    $("#user-name").textContent = data.display_name || data.username || currentUser.email || "SpacesCord user";
+    $("#user-avatar").textContent = (data.display_name || data.username || "S").slice(0, 1).toUpperCase();
+    if (activeSection === "Settings") loadSettingsTab(settingsTab);
+    return;
+  }
+  if (!supabase) return;
   const { data, error } = await supabase.from("profiles")
     .select("id,username,display_name,avatar_url,bio,created_at")
     .eq("id", currentUser.id).single();
@@ -753,12 +773,7 @@ document.addEventListener("submit", async (event) => {
 let currentUser = null;
 async function signOut() {
   closeAccountMenu();
-  if (!supabase) return;
-  const { error } = await supabase.auth.signOut();
-  if (error) {
-    showAuth(error.message);
-    return;
-  }
+  await mockAuth.signOut();
   if (notificationsRealtimeChannel) {
     supabase.removeChannel(notificationsRealtimeChannel);
     notificationsRealtimeChannel = null;
@@ -791,10 +806,6 @@ switchButton.addEventListener("click", () => setAuthMode(authMode === "signin" ?
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   message.textContent = "";
-  if (!isSupabaseConfigured || !supabase) {
-    message.textContent = "Account service is not configured.";
-    return;
-  }
   const email = emailInput.value.trim();
   const password = passwordInput.value;
   if (authMode === "signup" && !/^[a-z0-9_]{3,20}$/.test($("#username").value.trim().toLowerCase())) {
@@ -808,9 +819,9 @@ form.addEventListener("submit", async (event) => {
     return;
   }
   if (authMode === "signup") {
-    const { data: available, error: availabilityError } = await supabase.rpc("is_username_available", { requested_username: $("#username").value.trim().toLowerCase() });
-    if (availabilityError || !available) {
-      message.textContent = availabilityError ? "Unable to verify username. Please try again." : "That username is already taken. Choose another one.";
+    const requestedUsername = $("#username").value.trim().toLowerCase();
+    if (mockServices.users.list((user) => user.username === requestedUsername).length) {
+      message.textContent = "That username is already taken. Choose another one.";
       $("#username").focus();
       return;
     }
@@ -819,21 +830,16 @@ form.addEventListener("submit", async (event) => {
   submit.textContent = authMode === "signup" ? "Creating account…" : "Logging in…";
   try {
     const result = authMode === "signup"
-      ? await supabase.auth.signUp({
+      ? await mockAuth.signUp({
           email,
           password,
-          options: { data: { display_name: $("#display-name").value.trim() || email.split("@")[0], username: $("#username").value.trim().toLowerCase() } }
+          displayName: $("#display-name").value.trim() || email.split("@")[0],
+          username: $("#username").value.trim().toLowerCase()
         })
-      : await supabase.auth.signInWithPassword({ email, password });
+      : await mockAuth.signIn({ email, password });
     if (result.error) throw result.error;
-    if (authMode === "signup" && !result.data.session) {
-      message.textContent = "Check your email to confirm your account, then log in.";
-      return;
-    }
-    if (result.data.user) {
-      currentUser = result.data.user;
-      showWorkspace(result.data.user);
-    }
+    currentUser = result.user;
+    showWorkspace(result.user);
   } catch (error) {
     message.textContent = error instanceof Error ? error.message : "Unable to continue. Please try again.";
   } finally {
@@ -844,30 +850,13 @@ form.addEventListener("submit", async (event) => {
 
 forgotPasswordButton.addEventListener("click", async () => {
   message.textContent = "";
-  if (!isSupabaseConfigured || !supabase) {
-    message.textContent = "Account service is not configured.";
-    return;
-  }
   const email = emailInput.value.trim();
   if (!email) {
     message.textContent = "Enter your email address first.";
     emailInput.focus();
     return;
   }
-  forgotPasswordButton.disabled = true;
-  forgotPasswordButton.textContent = "Sending…";
-  try {
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin
-    });
-    if (error) throw error;
-    message.textContent = "If an account exists for that email, a password reset link will be sent.";
-  } catch (error) {
-    message.textContent = error instanceof Error ? error.message : "Unable to send the reset email.";
-  } finally {
-    forgotPasswordButton.disabled = false;
-    forgotPasswordButton.textContent = "Forgot your password?";
-  }
+  message.textContent = "Password recovery is unavailable in local demo mode. No email was sent.";
 });
 
 document.addEventListener("click", (event) => {
@@ -920,38 +909,10 @@ $("#help-button").addEventListener("click", () => renderSection("Help"));
 
 initializeMessaging({ navigateToMessages: () => renderSection("Messages") });
 setAuthMode("signin");
-if (!isSupabaseConfigured || !supabase) {
-  showAuth("Account service is not configured.");
+const { user: restoredUser } = await mockAuth.getSession();
+if (restoredUser) {
+  currentUser = restoredUser;
+  showWorkspace(restoredUser);
 } else {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (session?.user) {
-    currentUser = session.user;
-    setupFriendsRealtime(session.user.id);
-    setupNotificationsRealtime(session.user.id);
-    showWorkspace(session.user);
-  } else showAuth();
-  supabase.auth.onAuthStateChange((_event, session) => {
-    if (session?.user) {
-      currentUser = session.user;
-      setupFriendsRealtime(session.user.id);
-      setupNotificationsRealtime(session.user.id);
-      showWorkspace(session.user);
-    } else if (!session) {
-      if (friendsRealtimeChannel) {
-        supabase.removeChannel(friendsRealtimeChannel);
-        friendsRealtimeChannel = null;
-      }
-      if (notificationsRealtimeChannel) {
-        supabase.removeChannel(notificationsRealtimeChannel);
-        notificationsRealtimeChannel = null;
-      }
-      currentUser = null;
-      cleanupCommunities();
-      setMessagingUser(null);
-      unreadNotificationCount = 0;
-      const badge = $("#inbox-unread-badge");
-      if (badge) badge.hidden = true;
-      showAuth();
-    }
-  });
+  showAuth("Local demo mode: create a temporary account or use a seeded demo account. No real account service is contacted.");
 }
