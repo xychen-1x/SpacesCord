@@ -39,7 +39,7 @@ function setAuthMode(mode) {
   authMode = mode;
   const signup = mode === "signup";
   title.textContent = signup ? "Create an account" : "Welcome back!";
-  description.textContent = signup ? "Join the conversation and find your people." : "We're so excited to see you again!";
+  description.textContent = signup ? "Create a temporary local demo account. No real account will be created." : "Local demo mode: use a seeded demo account or register a temporary account.";
   submit.textContent = signup ? "Create Account" : "Log In";
   switchCopy.textContent = signup ? "Already have an account?" : "Need an account?";
   switchButton.textContent = signup ? "Log In" : "Register";
@@ -750,9 +750,8 @@ document.addEventListener("submit", async (event) => {
     const status = $("#email-form-message");
     const email = $("#new-email").value.trim();
     if (!email) { status.textContent = "Enter a new email address."; return; }
-    const { error } = await supabase.auth.updateUser({ email });
-    status.textContent = error ? error.message : "Check your new email address to confirm the change.";
-    status.dataset.state = error ? "error" : "success";
+    status.textContent = "Email changes are unavailable in local demo mode. No account service was contacted.";
+    status.dataset.state = "error";
   }
   if (event.target.id === "password-change-form") {
     event.preventDefault();
@@ -763,10 +762,8 @@ document.addEventListener("submit", async (event) => {
       status.dataset.state = "error";
       return;
     }
-    const { error } = await supabase.auth.updateUser({ password });
-    status.textContent = error ? error.message : "Password updated successfully.";
-    status.dataset.state = error ? "error" : "success";
-    if (!error) event.target.reset();
+    status.textContent = "Password changes are unavailable in local demo mode. No account service was contacted.";
+    status.dataset.state = "error";
   }
 });
 
