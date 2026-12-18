@@ -77,6 +77,9 @@ const seed = {
     { id: "message_nova_2", conversation_id: "conversation_nova", sender_id: "user_aevryn", content: "Making progress on the interface.", created_at: "2026-12-18T09:20:00.000Z", edited_at: null, deleted_at: null, reactions: [] },
     { id: "message_group_1", conversation_id: "conversation_group", sender_id: "user_kael", content: "Welcome to the group!", created_at: "2026-12-17T15:10:00.000Z", edited_at: null, deleted_at: null, reactions: [] }
   ],
+  messageReactions: [],
+  messageBookmarks: [],
+  conversationPins: [],
   communities: [
     { id: "community_stargazers", name: "Stargazers", description: "A place for astronomy and science discussions.", owner_id: "user_kael", visibility: "public", created_at: "2026-09-20T12:00:00.000Z" },
     { id: "community_arcade", name: "The Arcade", description: "Games, events, and community nights.", owner_id: "user_aevryn", visibility: "public", created_at: "2026-10-10T12:00:00.000Z" }
@@ -360,6 +363,48 @@ export const mockServices = Object.freeze({
       const message = createRecord("messages", { conversation_id: conversationId, sender_id: state.currentUserId, content: text, reply_to_id: replyToId, created_at: now, edited_at: null, deleted_at: null, reactions: [] });
       updateRecord("conversations", conversationId, { updated_at: now });
       return message;
+    },
+    toggleReaction: (messageId, emoji) => {
+      const message = getRecord("messages", messageId);
+      if (!message || !mockServices.messages.list(message.conversation_id).some((item) => item.id === messageId)) throw new Error("Message is unavailable.");
+      const existing = state.messageReactions.find((item) => item.message_id === messageId && item.user_id === state.currentUserId && item.emoji === emoji);
+      if (existing) deleteRecord("messageReactions", existing.id);
+      else createRecord("messageReactions", { message_id: messageId, user_id: state.currentUserId, emoji });
+      return listRecords("messageReactions", (item) => item.message_id === messageId);
+    },
+    reactions: (messageIds) => listRecords("messageReactions", (item) => messageIds.includes(item.message_id)),
+    toggleBookmark: (messageId, shouldSave) => {
+      const message = getRecord("messages", messageId);
+      if (!message || !mockServices.messages.list(message.conversation_id).some((item) => item.id === messageId)) throw new Error("Message is unavailable.");
+      const existing = state.messageBookmarks.find((item) => item.message_id === messageId && item.user_id === state.currentUserId);
+      if (shouldSave && !existing) createRecord("messageBookmarks", { message_id: messageId, user_id: state.currentUserId });
+      if (!shouldSave && existing) deleteRecord("messageBookmarks", existing.id);
+      return Boolean(shouldSave);
+    },
+    bookmarks: (messageIds) => listRecords("messageBookmarks", (item) => item.user_id === state.currentUserId && messageIds.includes(item.message_id)),
+    togglePin: (messageId, shouldPin) => {
+      const message = getRecord("messages", messageId);
+      if (!message || !mockServices.messages.list(message.conversation_id).some((item) => item.id === messageId)) throw new Error("Message is unavailable.");
+      const existing = state.conversationPins.find((item) => item.message_id === messageId && item.conversation_id === message.conversation_id);
+      if (shouldPin && !existing) createRecord("conversationPins", { conversation_id: message.conversation_id, message_id: messageId, pinned_by: state.currentUserId });
+      if (!shouldPin && existing) {
+        if (existing.pinned_by !== state.currentUserId) throw new Error("Only the person who pinned this message can unpin it.");
+        deleteRecord("conversationPins", existing.id);
+      }
+      return Boolean(shouldPin);
+    },
+    pins: (conversationId) => listRecords("conversationPins", (item) => item.conversation_id === conversationId),
+    edit: (messageId, content) => {
+      const message = getRecord("messages", messageId);
+      const text = String(content ?? "").trim();
+      if (!message || message.sender_id !== state.currentUserId || !mockServices.messages.list(message.conversation_id).some((item) => item.id === messageId)) throw new Error("You can only edit your own messages.");
+      if (!text || text.length > 4000) throw new Error("A message must contain 1 to 4,000 characters.");
+      return updateRecord("messages", messageId, { content: text, edited_at: new Date().toISOString() });
+    },
+    remove: (messageId) => {
+      const message = getRecord("messages", messageId);
+      if (!message || message.sender_id !== state.currentUserId || !mockServices.messages.list(message.conversation_id).some((item) => item.id === messageId)) throw new Error("You can only delete your own messages.");
+      return updateRecord("messages", messageId, { content: "This message was deleted.", deleted_at: new Date().toISOString(), edited_at: null });
     }
   },
   communities: {
