@@ -1,4 +1,5 @@
 import { supabase } from './lib/supabase.js';
+import { mockServices } from './data/mock/index.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const allowedTypes = new Set([
@@ -169,7 +170,22 @@ function renderConversationList() {
 
 async function loadConversationList() {
   const host = $('#conversation-list');
-  if (!host || !supabase || !currentUser) return;
+  if (!host || !currentUser) return;
+  if (currentUser.isMockUser) {
+    const users = new Map(mockServices.users.list().map((user) => [user.id, user]));
+    conversationCache = mockServices.messages.conversations().map((item) => {
+      const members = item.participant_ids.map((id) => users.get(id)).filter(Boolean);
+      const messages = mockServices.messages.list(item.id);
+      const preview = messages[messages.length - 1];
+      return { ...item, conversation_type: item.type, title: item.name, members,
+        last_message_at: preview?.created_at || item.updated_at, is_muted: Boolean(item.is_muted),
+        preview: preview?.content?.slice(0, 64) || '', unread: false };
+    }).sort((a, b) => new Date(b.last_message_at) - new Date(a.last_message_at));
+    memberProfiles = users;
+    renderConversationList();
+    return;
+  }
+  if (!supabase) return;
   host.innerHTML = '<div class="friends-loading">Loading conversations…</div>';
   const { data: memberships, error: membershipError } = await supabase
     .from('conversation_members')
@@ -414,7 +430,7 @@ function renderMessages() {
   const host = $('#chat-panel');
   if (!host || !activeConversation) return;
   const renderConversationId = activeConversationId;
-  const attachmentSnapshot = [...activeAttachments];
+  const attachmentSnapshot = currentUser?.isMockUser ? [] : [...activeAttachments];
   const urlMapPromise = signedAttachmentUrls(attachmentSnapshot);
   urlMapPromise.then((urlMap) => {
     if (activeConversationId !== renderConversationId || !$('#chat-message-list')) return;
@@ -473,8 +489,9 @@ function renderMessages() {
         ? '<button type="button" data-message-action="unpin" data-message-id="' + escapeHtml(message.id) + '">Unpin</button>'
         : '<span class="message-pin-status">Pinned</span>')
       : '<button type="button" data-message-action="pin" data-message-id="' + escapeHtml(message.id) + '">Pin</button>';
-    const actionMarkup = deleted ? '' :
-      '<div class="message-actions">' +
+    const actionMarkup = deleted ? '' : currentUser?.isMockUser
+      ? '<div class="message-actions"><button type="button" data-message-action="reply" data-message-id="' + escapeHtml(message.id) + '">Reply</button></div>'
+      : '<div class="message-actions">' +
         '<button type="button" data-message-action="reply" data-message-id="' + escapeHtml(message.id) + '">Reply</button>' +
         '<button type="button" data-message-action="' + (activeBookmarks.has(message.id) ? 'unbookmark' : 'bookmark') + '" data-message-id="' + escapeHtml(message.id) + '">' + (activeBookmarks.has(message.id) ? 'Saved' : 'Save') + '</button>' +
         pinAction +
@@ -506,6 +523,12 @@ function renderMessages() {
 
 async function markConversationRead(conversationId) {
   if (!currentUser || !conversationId) return;
+  if (currentUser.isMockUser) {
+    const item = conversationCache.find((conversation) => conversation.id === conversationId);
+    if (item) item.unread = false;
+    renderConversationList();
+    return;
+  }
   const { error } = await supabase.from('conversation_members')
     .update({ last_read_at: new Date().toISOString() })
     .eq('conversation_id', conversationId)
@@ -584,7 +607,24 @@ async function setupLiveConversation(conversationId) {
 }
 
 async function loadMessages(conversationId, preserveScroll = false) {
-  if (!conversationId || !currentUser || !supabase || activeConversationId !== conversationId) return;
+  if (!conversationId || !currentUser || activeConversationId !== conversationId) return;
+  if (currentUser.isMockUser) {
+    const conversation = conversationCache.find((item) => item.id === conversationId);
+    if (!conversation || !conversation.participant_ids.includes(currentUser.id)) {
+      setComposerFeedback('This conversation is no longer available.', 'error');
+      return;
+    }
+    loadedMessages = mockServices.messages.list(conversationId);
+    memberProfiles = new Map(mockServices.users.list().map((user) => [user.id, user]));
+    activeAttachments = [];
+    activeReactions = [];
+    activeBookmarks = new Set();
+    activePins = new Set();
+    activePinOwners = new Map();
+    renderMessages();
+    return;
+  }
+  if (!supabase) return;
   if (loadingConversationIds.has(conversationId)) {
     pendingMessageRefreshIds.add(conversationId);
     return;
@@ -768,12 +808,12 @@ async function openConversation(conversationId) {
   renderConversationList();
   await loadMessages(conversationId);
   await markConversationRead(conversationId);
-  await setupLiveConversation(conversationId);
+  if (!currentUser.isMockUser) await setupLiveConversation(conversationId);
   document.querySelectorAll('.messaging-layout').forEach((layout) => layout.classList.add('conversation-open'));
 }
 
 export async function activateMessagesView(user, targetConversationId = null) {
-  if (!user || !supabase) return;
+  if (!user || (!user.isMockUser && !supabase)) return;
   if (!currentUser || currentUser.id !== user.id) setMessagingUser(user);
   await loadConversationList();
   const requestedId = targetConversationId || activeConversationId;
@@ -818,6 +858,7 @@ export function setMessagingUser(user) {
 
 async function fetchFriends() {
   if (!currentUser) return [];
+  if (currentUser.isMockUser) return mockServices.friends.list().sort((a, b) => displayProfile(a).localeCompare(displayProfile(b)));
   const { data, error } = await supabase.from('friendships')
     .select('user_low_id,user_high_id')
     .or('user_low_id.eq.' + currentUser.id + ',user_high_id.eq.' + currentUser.id);
@@ -916,6 +957,18 @@ function notifyPickerError(text) {
 
 async function createDirectConversation(userId) {
   if (!currentUser) return;
+  if (currentUser.isMockUser) {
+    try {
+      const conversation = mockServices.messages.direct(userId);
+      await loadConversationList();
+      activeConversationId = conversation.id;
+      navigateToMessages();
+      setFeedback('', '');
+    } catch (error) {
+      setFeedback(error.message || 'Could not open this conversation.', 'error');
+    }
+    return;
+  }
   setFeedback('Opening direct message…', 'pending');
   const { data, error } = await supabase.rpc('create_or_get_direct_conversation', { target_user: userId });
   if (error) {
@@ -943,6 +996,24 @@ async function submitNewConversation() {
   const button = $('#new-conversation-submit');
   button.disabled = true;
   notifyPickerError('Creating conversation…');
+  if (currentUser?.isMockUser) {
+    try {
+      if (pickerMode === 'group') {
+        const conversation = mockServices.messages.createGroup(title, memberIds);
+        activeConversationId = conversation.id;
+      } else {
+        mockServices.messages.addMembers(activeConversationId, memberIds);
+      }
+      closeFriendPicker();
+      await loadConversationList();
+      navigateToMessages();
+    } catch (error) {
+      notifyPickerError(error.message || 'The conversation could not be created.');
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
   let result;
   if (pickerMode === 'group') {
     result = await supabase.rpc('create_group_conversation', {
@@ -969,6 +1040,15 @@ async function submitNewConversation() {
 async function loadMessagesSearch(query) {
   const host = $('#chat-message-list');
   if (!host || !activeConversationId || !query.trim()) return;
+  if (currentUser?.isMockUser) {
+    const term = query.trim().toLowerCase();
+    const matches = mockServices.messages.list(activeConversationId).filter((message) => (message.content || '').toLowerCase().includes(term));
+    host.innerHTML = matches.map((message) => {
+      const sender = memberProfiles.get(message.sender_id) || {};
+      return '<button class="message-search-result" type="button" data-jump-message="' + escapeHtml(message.id) + '"><strong>' + escapeHtml(displayProfile(sender)) + '</strong><time>' + escapeHtml(formatMessageTime(message.created_at)) + '</time><span>' + escapeHtml(message.content || '') + '</span></button>';
+    }).join('') || '<div class="chat-empty-thread"><strong>No messages found</strong><p>Try another phrase.</p></div>';
+    return;
+  }
   host.innerHTML = '<div class="friends-loading">Searching messages…</div>';
   const { data, error } = await supabase.from('messages')
     .select('id,conversation_id,sender_id,content,message_type,reply_to_id,created_at,edited_at,deleted_at')
@@ -1117,6 +1197,26 @@ async function sendCurrentMessage(event) {
     return setComposerFeedback('Choose an allowed image or document up to 25 MB.', 'error');
   }
   const sendButton = event.target.querySelector('button[type="submit"]');
+  if (currentUser.isMockUser) {
+    if (file) return setComposerFeedback('File attachments are not available in local demo mode.', 'error');
+    if (!content) return setComposerFeedback('Write a message before sending.', 'error');
+    sendButton.disabled = true;
+    try {
+      mockServices.messages.send(conversationId, content, replyToId);
+      if (input) input.value = '';
+      if (fileInput) fileInput.value = '';
+      if (attachmentNameHost) attachmentNameHost.textContent = '';
+      if (activeConversationId === conversationId && replyTarget?.id === replyToId) replyTarget = null;
+      await loadMessages(conversationId, true);
+      await loadConversationList();
+      setComposerFeedback('', '');
+    } catch (error) {
+      setComposerFeedback(error.message || 'Message could not be sent.', 'error');
+    } finally {
+      if (sendButton.isConnected) sendButton.disabled = false;
+    }
+    return;
+  }
   sendButton.disabled = true;
   setComposerFeedback(file ? 'Uploading attachment…' : 'Sending…', 'pending');
   const messageType = file ? (file.type.startsWith('image/') ? 'image' : 'file') : 'text';
@@ -1166,7 +1266,7 @@ async function sendCurrentMessage(event) {
 }
 
 function sendTyping() {
-  if (!liveChannel || !currentUser) return;
+  if (!liveChannel || !currentUser || currentUser.isMockUser) return;
   clearTimeout(typingTimer);
   clearTimeout(typingStopTimer);
   typingTimer = setTimeout(() => {
@@ -1186,6 +1286,19 @@ async function toggleConversationMute() {
   if (!conversation || !conversationId || !actorId || muteActionPending) return;
 
   const nextMuted = !Boolean(conversation.is_muted);
+  if (currentUser.isMockUser) {
+    try {
+      const updated = mockServices.messages.toggleMute(conversationId);
+      conversation.is_muted = Boolean(updated.is_muted);
+      const cached = conversationCache.find((item) => item.id === conversationId);
+      if (cached) cached.is_muted = conversation.is_muted;
+      renderMessages();
+      renderConversationList();
+    } catch (error) {
+      setComposerFeedback(error.message || 'Mute setting could not be changed.', 'error');
+    }
+    return;
+  }
   const button = $('[data-toggle-conversation-mute]');
   muteActionPending = true;
   if (button) button.disabled = true;
@@ -1248,6 +1361,20 @@ async function updateGroupTitle() {
     return;
   }
 
+  if (currentUser.isMockUser) {
+    try {
+      const updated = mockServices.messages.rename(conversationId, value);
+      conversation.title = updated.name;
+      conversation.name = updated.name;
+      const cached = conversationCache.find((item) => item.id === conversationId);
+      if (cached) { cached.title = updated.name; cached.name = updated.name; }
+      renderMessages();
+      renderConversationList();
+    } catch (error) {
+      setComposerFeedback(error.message || 'Group name could not be updated.', 'error');
+    }
+    return;
+  }
   const { data, error } = await supabase.from('conversations')
     .update({ title: value })
     .eq('id', conversationId)
@@ -1288,6 +1415,20 @@ async function leaveGroup() {
   }
   if (!window.confirm('Leave this group? You will no longer see its messages.')) return;
   const leavingConversationId = activeConversationId;
+  if (currentUser.isMockUser) {
+    try {
+      mockServices.messages.leave(leavingConversationId);
+      activeConversationId = null;
+      activeConversation = null;
+      await loadConversationList();
+      const host = $('#chat-panel');
+      if (host) host.innerHTML = '<div class="chat-empty"><h2>Group left</h2><p>You have left this group.</p></div>';
+      $('.messaging-layout')?.classList.remove('conversation-open');
+    } catch (error) {
+      setComposerFeedback(error.message || 'Could not leave the group.', 'error');
+    }
+    return;
+  }
   const leavingUserId = currentUser.id;
   const { error } = await supabase.from('conversation_members')
     .delete().eq('conversation_id', leavingConversationId).eq('user_id', leavingUserId);
