@@ -77,6 +77,7 @@ function setupCommunityRealtime() {
 }
 
 async function loadCommunities() {
+  if (state.user?.isMockUser) return;
   const list = $("#community-list");
   if (!list || !state.user) return;
   list.innerHTML = '<p class="friends-loading">Loading…</p>';
@@ -104,6 +105,7 @@ async function loadCommunities() {
 }
 
 async function renderCommunityList() {
+  if (state.user?.isMockUser) return;
   const list = $("#community-list");
   if (!list) return;
   let items = state.communities;
@@ -141,6 +143,7 @@ function renderCommunityEmpty() {
 }
 
 async function openCommunity(id, selectFirst = true) {
+  if (state.user?.isMockUser) return;
   const community = [...state.communities, ...state.discovered].find((item) => item.id === id);
   if (!community) return;
   state.activeCommunity = community;
@@ -160,6 +163,7 @@ async function openCommunity(id, selectFirst = true) {
 }
 
 async function loadCommunityStructure() {
+  if (state.user?.isMockUser) return;
   const id = state.activeCommunity.id;
   const [categoriesResult, channelsResult] = await Promise.all([
     supabase.from("channel_categories").select("id,name,position").eq("community_id", id).order("position"),
@@ -172,6 +176,7 @@ async function loadCommunityStructure() {
 }
 
 async function loadCommunityMembers() {
+  if (state.user?.isMockUser) return;
   const { data, error } = await supabase.from("community_members")
     .select("user_id,joined_at")
     .eq("community_id", state.activeCommunity.id).eq("member_state", "active")
@@ -187,6 +192,7 @@ async function loadCommunityMembers() {
 }
 
 async function loadCommunityRoles() {
+  if (state.user?.isMockUser) return;
   const { data, error } = await supabase.from("roles")
     .select("id,name,color,position,is_default,is_managed")
     .eq("community_id", state.activeCommunity.id).order("position");
@@ -250,6 +256,7 @@ function channelButton(channel) {
 }
 
 async function openChannel(id) {
+  if (state.user?.isMockUser) return;
   const channel = state.channels.find((item) => item.id === id);
   if (!channel) return;
   state.activeChannel = channel;
@@ -263,6 +270,7 @@ async function openChannel(id) {
 }
 
 async function loadChannelMessages() {
+  if (state.user?.isMockUser) return;
   const channel = state.activeChannel;
   const root = $("#community-channel-content");
   if (!channel || !root) return renderChannelEmpty();
@@ -350,6 +358,7 @@ function rolesModal() {
 }
 
 async function memberRolesModal(userId) {
+  if (state.user?.isMockUser) return;
   const { data, error } = await supabase.from("member_roles").select("role_id").eq("community_id", state.activeCommunity.id).eq("user_id", userId);
   if (error) return setFeedback(error.message, true);
   const assigned = new Set((data || []).map((row) => row.role_id));
@@ -363,6 +372,7 @@ async function hashToken(token) {
 }
 
 async function redeemInvite(value, fromUrl = false) {
+  if (state.user?.isMockUser) return setFeedback("Invite links are unavailable in local demo mode.", true);
   const token = (value.match(/[?&]invite=([a-f0-9]{64})/i)?.[1] || value.trim()).toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(token)) { setFeedback("That invite link is not valid.", true); return; }
   try {
@@ -379,6 +389,7 @@ async function redeemInvite(value, fromUrl = false) {
 }
 
 async function handleCommunityAction(action, button) {
+  if (state.user?.isMockUser) return;
   const owner = state.activeCommunity?.owner_id === state.user?.id;
   if (action === "create") return createCommunityModal();
   if (action === "invite") return inviteModal();
@@ -440,7 +451,7 @@ function modalFeedback(message, isError = false) {
 }
 
 document.addEventListener("click", async (event) => {
-  if (!document.querySelector(".community-app")) return;
+  if (!document.querySelector(".community-app") || state.user?.isMockUser) return;
   const roleButton = event.target.closest("[data-role-id]");
   if (roleButton) { state.selectedRoleId = roleButton.dataset.roleId; rolesModal(); return; }
   const tab = event.target.closest("[data-community-tab]");
@@ -472,7 +483,7 @@ document.addEventListener("click", async (event) => {
 });
 
 document.addEventListener("change", async (event) => {
-  if (!document.querySelector(".community-app")) return;
+  if (!document.querySelector(".community-app") || state.user?.isMockUser) return;
   if (event.target.matches("[data-role-permission]") && state.activeCommunity?.owner_id === state.user?.id && state.selectedRoleId) {
     const permissionKey = event.target.dataset.rolePermission;
     const result = event.target.checked
@@ -488,11 +499,11 @@ document.addEventListener("change", async (event) => {
 });
 
 document.addEventListener("input", (event) => {
-  if (event.target.id === "community-search" && document.querySelector(".community-app")) renderCommunityList();
+  if (!state.user?.isMockUser && event.target.id === "community-search" && document.querySelector(".community-app")) renderCommunityList();
 });
 
 document.addEventListener("submit", async (event) => {
-  if (!document.querySelector(".community-app")) return;
+  if (!document.querySelector(".community-app") || state.user?.isMockUser) return;
   const form = event.target;
   if (form.id === "community-create-form") {
     event.preventDefault();
