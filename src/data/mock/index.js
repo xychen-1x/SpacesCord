@@ -144,6 +144,15 @@ export function getCurrentMockUser() {
   return clone(state.users.find((user) => user.id === state.currentUserId) ?? null);
 }
 
+export function setCurrentMockUser(userId) {
+  if (!state.users.some((user) => user.id === userId)) {
+    throw new Error("The selected mock user does not exist.");
+  }
+  state.currentUserId = userId;
+  notify({ type: "session", collection: "users", record: getCurrentMockUser() });
+  return getCurrentMockUser();
+}
+
 export function listRecords(collection, predicate = () => true) {
   assertCollection(collection);
   return clone(state[collection].filter(predicate));
@@ -198,7 +207,12 @@ export const mockServices = Object.freeze({
   users: {
     list: (predicate) => listRecords("users", predicate),
     get: (id) => getRecord("users", id),
-    current: getCurrentMockUser
+    current: getCurrentMockUser,
+    updateProfile: (changes) => {
+      const allowed = ["display_name", "username", "bio", "avatar_url"];
+      const safeChanges = Object.fromEntries(Object.entries(changes).filter(([key]) => allowed.includes(key)));
+      return updateRecord("users", state.currentUserId, safeChanges);
+    }
   },
   friends: {
     list: () => {
@@ -206,7 +220,67 @@ export const mockServices = Object.freeze({
       const ids = state.friendships.flatMap((item) => [item.user_low_id, item.user_high_id]).filter((id) => id !== userId);
       return clone(state.users.filter((user) => ids.includes(user.id)));
     },
-    requests: () => listRecords("friendRequests", (item) => item.receiver_id === state.currentUserId || item.sender_id === state.currentUserId)
+    requests: () => listRecords("friendRequests", (item) => item.receiver_id === state.currentUserId || item.sender_id === state.currentUserId).sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    blocked: () => {
+      const ids = state.blockedUsers.filter((item) => item.blocker_id === state.currentUserId).map((item) => item.blocked_id);
+      return clone(state.users.filter((user) => ids.includes(user.id)));
+    },
+    search: (query) => {
+      const term = String(query ?? "").trim().toLowerCase();
+      if (!term) return [];
+      return clone(state.users.filter((user) => user.id !== state.currentUserId && (user.username.toLowerCase().includes(term) || user.display_name.toLowerCase().includes(term))).slice(0, 12));
+    },
+    send: (targetUserId) => {
+      const userId = state.currentUserId;
+      if (!targetUserId || targetUserId === userId) throw new Error("You cannot send a friend request to yourself.");
+      if (!state.users.some((user) => user.id === targetUserId)) throw new Error("That user could not be found.");
+      if (state.blockedUsers.some((item) => (item.blocker_id === userId && item.blocked_id === targetUserId) || (item.blocker_id === targetUserId && item.blocked_id === userId))) throw new Error("Friend requests are unavailable for this user.");
+      if (state.friendships.some((item) => (item.user_low_id === userId && item.user_high_id === targetUserId) || (item.user_low_id === targetUserId && item.user_high_id === userId))) throw new Error("You are already friends.");
+      const existing = state.friendRequests.find((item) => item.status === "pending" && ((item.sender_id === userId && item.receiver_id === targetUserId) || (item.sender_id === targetUserId && item.receiver_id === userId)));
+      if (existing) throw new Error(existing.sender_id === userId ? "A friend request is already pending." : "This user has already sent you a request.");
+      return createRecord("friendRequests", { sender_id: userId, receiver_id: targetUserId, status: "pending", created_at: new Date().toISOString() });
+    },
+    respond: (requestId, accept) => {
+      const request = getRecord("friendRequests", requestId);
+      if (!request || request.receiver_id !== state.currentUserId || request.status !== "pending") throw new Error("This friend request is no longer available.");
+      if (accept) {
+        const low = [request.sender_id, request.receiver_id].sort();
+        const alreadyFriends = state.friendships.some((item) => item.user_low_id === low[0] && item.user_high_id === low[1]);
+        if (!alreadyFriends) createRecord("friendships", { user_low_id: low[0], user_high_id: low[1], created_at: new Date().toISOString() });
+      }
+      deleteRecord("friendRequests", requestId);
+      return { accepted: Boolean(accept) };
+    },
+    cancel: (requestId) => {
+      const request = getRecord("friendRequests", requestId);
+      if (!request || request.sender_id !== state.currentUserId || request.status !== "pending") throw new Error("This outgoing request is no longer available.");
+      deleteRecord("friendRequests", requestId);
+      return true;
+    },
+    remove: (targetUserId) => {
+      const low = [state.currentUserId, targetUserId].sort();
+      const friendship = state.friendships.find((item) => item.user_low_id === low[0] && item.user_high_id === low[1]);
+      if (!friendship) throw new Error("This friendship no longer exists.");
+      deleteRecord("friendships", friendship.id);
+      return true;
+    },
+    block: (targetUserId) => {
+      if (!state.users.some((user) => user.id === targetUserId) || targetUserId === state.currentUserId) throw new Error("That user cannot be blocked.");
+      if (!state.blockedUsers.some((item) => item.blocker_id === state.currentUserId && item.blocked_id === targetUserId)) {
+        createRecord("blockedUsers", { blocker_id: state.currentUserId, blocked_id: targetUserId, created_at: new Date().toISOString() });
+      }
+      const low = [state.currentUserId, targetUserId].sort();
+      const friendship = state.friendships.find((item) => item.user_low_id === low[0] && item.user_high_id === low[1]);
+      if (friendship) deleteRecord("friendships", friendship.id);
+      state.friendRequests.filter((item) => (item.sender_id === state.currentUserId && item.receiver_id === targetUserId) || (item.sender_id === targetUserId && item.receiver_id === state.currentUserId)).forEach((item) => deleteRecord("friendRequests", item.id));
+      return true;
+    },
+    unblock: (targetUserId) => {
+      const blocked = state.blockedUsers.find((item) => item.blocker_id === state.currentUserId && item.blocked_id === targetUserId);
+      if (!blocked) throw new Error("This user is not in your blocked list.");
+      deleteRecord("blockedUsers", blocked.id);
+      return true;
+    }
   },
   messages: {
     conversations: () => listRecords("conversations", (item) => item.participant_ids.includes(state.currentUserId)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
