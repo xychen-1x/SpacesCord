@@ -1,4 +1,4 @@
-import { createRecord, getRecord, getCurrentMockUser, listRecords } from "../data/mock/index.js";
+import { createRecord, getRecord, getCurrentMockUser, listRecords, setCurrentMockUser } from "../data/mock/index.js";
 
 const SESSION_KEY = "spacescord.mock.session.v1";
 
@@ -26,6 +26,7 @@ function saveSession(profile) {
   } catch {
     // Private browsing or storage restrictions should not block the in-memory demo.
   }
+  setCurrentMockUser(profile.id);
   return user;
 }
 
@@ -94,7 +95,10 @@ export const mockAuth = Object.freeze({
           created_at: new Date().toISOString()
         });
       }
-      if (profile) return { user: toAuthUser(profile) };
+      if (profile) {
+        setCurrentMockUser(profile.id);
+        return { user: toAuthUser(profile) };
+      }
     } catch {
       // Invalid or unavailable session storage is treated as a signed-out state.
     }
