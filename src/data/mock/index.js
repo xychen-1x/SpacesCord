@@ -217,7 +217,9 @@ export const mockServices = Object.freeze({
   friends: {
     list: () => {
       const userId = state.currentUserId;
-      const ids = state.friendships.flatMap((item) => [item.user_low_id, item.user_high_id]).filter((id) => id !== userId);
+      const ids = state.friendships
+        .filter((item) => item.user_low_id === userId || item.user_high_id === userId)
+        .map((item) => item.user_low_id === userId ? item.user_high_id : item.user_low_id);
       return clone(state.users.filter((user) => ids.includes(user.id)));
     },
     requests: () => listRecords("friendRequests", (item) => item.receiver_id === state.currentUserId || item.sender_id === state.currentUserId).sort((a, b) => b.created_at.localeCompare(a.created_at)),
