@@ -248,7 +248,15 @@ function handleSubmit(event) {
       else createRecord("categories", { community_id: activeCommunityId, name, position: snapshot().categories.filter((item) => item.community_id === activeCommunityId).length });
       $("#community-modal-root").innerHTML = ""; renderDetail(); return;
     }
-    if (id === "community-role-edit-form") {\n      if (!isOwner()) throw new Error("Only the community owner can edit roles.");\n      const role = rolesFor(activeCommunityId).find((item) => item.id === selectedRoleId);\n      if (!role || role.is_default || role.is_managed) throw new Error("This role cannot be edited.");\n      const name = String(values.get("name") || "").trim();\n      if (!name) throw new Error("Role name is required.");\n      updateRecord("roles", role.id, { name, color: values.get("color") });\n      rolesModal(); return;\n    }\n    if (id === "community-role-form") {
+    if (id === "community-role-edit-form") {
+      if (!isOwner()) throw new Error("Only the community owner can edit roles.");
+      const role = rolesFor(activeCommunityId).find((item) => item.id === selectedRoleId);
+      if (!role || role.is_default || role.is_managed) throw new Error("This role cannot be edited.");
+      const name = String(values.get("name") || "").trim();
+      if (!name) throw new Error("Role name is required.");
+      updateRecord("roles", role.id, { name, color: values.get("color") });
+      rolesModal(); return;
+    }\n    if (id === "community-role-form") {
       if (!isOwner()) throw new Error("Only the community owner can manage roles.");
       const name = String(values.get("name") || "").trim();
       if (!name) throw new Error("Role name is required.");
@@ -286,6 +294,7 @@ document.addEventListener("input", (event) => {
 document.addEventListener("change", (event) => {
   if (!activeUser?.isMockUser || !document.querySelector(".community-app")) return;
   const input = event.target;
+  if (input.matches("[data-role-permission]")) event.stopImmediatePropagation();
   if (input.matches("[data-role-permission]") && isOwner() && selectedRoleId) {
     const permissionKey = input.dataset.rolePermission;
     const existing = snapshot().rolePermissions.find((item) => item.role_id === selectedRoleId && item.permission_key === permissionKey);
