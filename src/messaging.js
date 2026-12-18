@@ -135,7 +135,10 @@ function conversationSubtitle(conversation) {
     return names.length ? names.join(', ') : 'Group conversation';
   }
   const other = (conversation.members || []).find((member) => member.id !== currentUser?.id);
-  return other?.username ? '@' + other.username : 'Direct message';
+  if (!other) return 'Direct message';
+  const username = other.username ? '@' + other.username : 'Direct message';
+  const status = ({ online: 'Online', idle: 'Idle', dnd: 'Do not disturb', offline: 'Offline' })[other.status];
+  return status ? username + ' · ' + status : username;
 }
 
 function renderConversationList() {
@@ -1191,7 +1194,10 @@ async function sendCurrentMessage(event) {
   const fileInput = $('#chat-attachment');
   const file = fileInput?.files?.[0] || null;
   const content = (input?.value || '').trim();
-  if (!content && !file) return;
+  if (!content && !file) {
+    if (currentUser.isMockUser) setComposerFeedback('Write a message before sending.', 'error');
+    return;
+  }
   if (content.length > 4000) return setComposerFeedback('Messages can contain up to 4,000 characters.', 'error');
   if (file && (!allowedTypes.has(file.type) || file.size > 25 * 1024 * 1024)) {
     return setComposerFeedback('Choose an allowed image or document up to 25 MB.', 'error');
