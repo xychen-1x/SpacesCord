@@ -805,7 +805,7 @@ export function setMessagingUser(user) {
   if (listChannel && supabase) supabase.removeChannel(listChannel);
   liveChannel = null;
   listChannel = null;
-  if (!currentUser || !supabase) return;
+  if (!currentUser || currentUser.isMockUser || !supabase) return;
   listChannel = supabase.channel('orbit-message-list:' + currentUser.id)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => {
       if (document.querySelector('.messaging-layout') && $('#conversation-list')) loadConversationList();
