@@ -150,7 +150,7 @@ function rolesModal() {
   const selected = roles.find((item) => item.id === selectedRoleId) || roles[0];
   selectedRoleId = selected?.id || null;
   const enabled = new Set(data.rolePermissions.filter((item) => item.role_id === selectedRoleId && item.is_allowed).map((item) => item.permission_key));
-  showModal("Community roles & permissions", `<div class="community-role-list">${roles.map((role) => `<button type="button" class="community-role-row ${role.id === selectedRoleId ? "active" : ""}" data-role-id="${esc(role.id)}"><span style="--role-color:${esc(role.color)}"></span><strong>${esc(role.name)}</strong><small>${role.is_default ? "Default role" : "Custom role"}</small></button>`).join("")}</div>${selected ? `<section class="community-permission-editor"><h3>${esc(selected.name)} permissions</h3>${PERMISSIONS.map(([key,label,description]) => `<label class="community-permission-row"><span><strong>${label}</strong><small>${description}</small></span><input type="checkbox" data-role-permission="${key}" ${enabled.has(key) ? "checked" : ""}></label>`).join("")}</section>` : ""}<form id="community-role-form" class="community-form"><label>New role name<input name="name" maxlength="40" required placeholder="e.g. Moderator"></label><label>Role color<input name="color" type="color" value="#5865F2"></label><p class="community-modal-feedback" role="status"></p><button class="primary-button" type="submit">Create role</button></form>`);
+  showModal("Community roles & permissions", `<div class="community-role-list">${roles.map((role) => `<button type="button" class="community-role-row ${role.id === selectedRoleId ? "active" : ""}" data-role-id="${esc(role.id)}"><span style="--role-color:${esc(role.color)}"></span><strong>${esc(role.name)}</strong><small>${role.is_default ? "Default role" : "Custom role"}</small></button>`).join("")}</div>${selected ? `<section class="community-permission-editor"><h3>${esc(selected.name)} permissions</h3>${PERMISSIONS.map(([key,label,description]) => `<label class="community-permission-row"><span><strong>${label}</strong><small>${description}</small></span><input type="checkbox" data-role-permission="${key}" ${enabled.has(key) ? "checked" : ""}></label>`).join("")}</section>` : ""}${selected && !selected.is_default ? `<form id="community-role-edit-form" class="community-form"><h3>Edit selected role</h3><label>Role name<input name="name" maxlength="40" required value="${esc(selected.name)}"></label><label>Role color<input name="color" type="color" value="${esc(selected.color || "#5865F2")}"></label><button class="primary-button" type="submit">Save role</button></form>` : ""}<form id="community-role-form" class="community-form"><label>New role name<input name="name" maxlength="40" required placeholder="e.g. Moderator"></label><label>Role color<input name="color" type="color" value="#5865F2"></label><p class="community-modal-feedback" role="status"></p><button class="primary-button" type="submit">Create role</button></form>`);
 }
 function memberRolesModal(userId) {
   const data = snapshot();
@@ -215,7 +215,7 @@ function handleSubmit(event) {
   if (!document.querySelector(".community-app") || !activeUser?.isMockUser) return;
   const form = event.target;
   const id = form.id;
-  const supported = ["community-create-form","community-channel-create-form","community-category-form","community-role-form","community-member-roles-form","community-settings-form","community-message-form"];
+  const supported = ["community-create-form","community-channel-create-form","community-category-form","community-role-form","community-role-edit-form","community-member-roles-form","community-settings-form","community-message-form"];
   if (!supported.includes(id)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -248,7 +248,7 @@ function handleSubmit(event) {
       else createRecord("categories", { community_id: activeCommunityId, name, position: snapshot().categories.filter((item) => item.community_id === activeCommunityId).length });
       $("#community-modal-root").innerHTML = ""; renderDetail(); return;
     }
-    if (id === "community-role-form") {
+    if (id === "community-role-edit-form") {\n      if (!isOwner()) throw new Error("Only the community owner can edit roles.");\n      const role = rolesFor(activeCommunityId).find((item) => item.id === selectedRoleId);\n      if (!role || role.is_default || role.is_managed) throw new Error("This role cannot be edited.");\n      const name = String(values.get("name") || "").trim();\n      if (!name) throw new Error("Role name is required.");\n      updateRecord("roles", role.id, { name, color: values.get("color") });\n      rolesModal(); return;\n    }\n    if (id === "community-role-form") {
       if (!isOwner()) throw new Error("Only the community owner can manage roles.");
       const name = String(values.get("name") || "").trim();
       if (!name) throw new Error("Role name is required.");
@@ -281,7 +281,7 @@ function handleSubmit(event) {
 document.addEventListener("click", handleClick);
 document.addEventListener("submit", handleSubmit);
 document.addEventListener("input", (event) => {
-  if (event.target.id === "community-search" && activeUser?.isMockUser && document.querySelector(".community-app")) renderList();
+  if (event.target.id === "community-search" && activeUser?.isMockUser && document.querySelector(".community-app")) { event.stopImmediatePropagation(); renderList(); }
 });
 document.addEventListener("change", (event) => {
   if (!activeUser?.isMockUser || !document.querySelector(".community-app")) return;
