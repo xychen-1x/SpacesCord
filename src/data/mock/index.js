@@ -225,6 +225,10 @@ export const mockServices = Object.freeze({
       const ids = state.blockedUsers.filter((item) => item.blocker_id === state.currentUserId).map((item) => item.blocked_id);
       return clone(state.users.filter((user) => ids.includes(user.id)));
     },
+    isBlocked: (targetUserId) => state.blockedUsers.some((item) =>
+      (item.blocker_id === state.currentUserId && item.blocked_id === targetUserId) ||
+      (item.blocker_id === targetUserId && item.blocked_id === state.currentUserId)
+    ),
     search: (query) => {
       const term = String(query ?? "").trim().toLowerCase();
       if (!term) return [];
