@@ -94,10 +94,10 @@ const seed = {
     { id: "category_arcade_voice", community_id: "community_arcade", name: "VOICE", position: 1 }
   ],
   channels: [
-    { id: "channel_stargazers_general", community_id: "community_stargazers", name: "general", channel_type: "text", category: "COMMUNITY", position: 0 },
-    { id: "channel_stargazers_space", community_id: "community_stargazers", name: "deep-space", channel_type: "text", category: "DISCUSSIONS", position: 1 },
-    { id: "channel_arcade_general", community_id: "community_arcade", name: "general", channel_type: "text", category: "COMMUNITY", position: 0 },
-    { id: "channel_arcade_voice", community_id: "community_arcade", name: "Lounge", channel_type: "voice", category: "VOICE", position: 1 }
+    { id: "channel_stargazers_general", community_id: "community_stargazers", category_id: "category_stargazers_community", name: "general", channel_type: "text", category: "COMMUNITY", position: 0 },
+    { id: "channel_stargazers_space", community_id: "community_stargazers", category_id: "category_stargazers_discussions", name: "deep-space", channel_type: "text", category: "DISCUSSIONS", position: 1 },
+    { id: "channel_arcade_general", community_id: "community_arcade", category_id: "category_arcade_community", name: "general", channel_type: "text", category: "COMMUNITY", position: 0 },
+    { id: "channel_arcade_voice", community_id: "community_arcade", category_id: "category_arcade_voice", name: "Lounge", channel_type: "voice", category: "VOICE", position: 1 }
   ],
   channelMessages: [
     { id: "channel_message_1", channel_id: "channel_stargazers_general", sender_id: "user_kael", content: "Welcome to Stargazers!", created_at: "2026-12-16T08:00:00.000Z" },
