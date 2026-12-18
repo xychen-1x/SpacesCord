@@ -221,7 +221,11 @@ function handleSubmit(event) {
   event.stopImmediatePropagation();
   const values = new FormData(form);
   try {
-    if (id === "community-join-form") {\n      notify("Invite-link redemption is not available in local preview mode.", true);\n      return;\n    }\n    if (id === "community-create-form") {
+    if (id === "community-join-form") {
+      notify("Invite-link redemption is not available in local preview mode.", true);
+      return;
+    }
+    if (id === "community-create-form") {
       const name = String(values.get("name") || "").trim();
       if (name.length < 2) throw new Error("Community name must contain at least 2 characters.");
       const community = createRecord("communities", { name, description: String(values.get("description") || "").trim(), owner_id: activeUser.id, visibility: values.get("visibility"), created_at: new Date().toISOString() });
@@ -256,7 +260,8 @@ function handleSubmit(event) {
       if (!name) throw new Error("Role name is required.");
       updateRecord("roles", role.id, { name, color: values.get("color") });
       rolesModal(); return;
-    }\n    if (id === "community-role-form") {
+    }
+    if (id === "community-role-form") {
       if (!isOwner()) throw new Error("Only the community owner can manage roles.");
       const name = String(values.get("name") || "").trim();
       if (!name) throw new Error("Role name is required.");
