@@ -344,13 +344,38 @@ function friendRow(profile, actionMarkup = "") {
 async function loadFriendsTab(tab = friendsTab) {
   friendsTab = tab;
   const panel = $("#friends-panel");
-  if (!panel || !supabase || !currentUser) return;
+  if (!panel || !currentUser) return;
   panel.innerHTML = '<div class="friends-loading">Loading…</div>';
-  const tabs = ["all","online","pending","blocked","add"];
-  document.querySelectorAll("[data-friends-tab]").forEach((button) => button.classList.toggle("active",button.dataset.friendsTab===tab));
+  document.querySelectorAll("[data-friends-tab]").forEach((button) => button.classList.toggle("active", button.dataset.friendsTab === tab));
+
+  if (currentUser.isMockUser) {
+    const requests = mockServices.friends.requests();
+    const users = new Map(mockServices.users.list().map((user) => [user.id, user]));
+    if (tab === "add") {
+      panel.innerHTML = '<div class="add-friend-panel"><h2>Add Friend</h2><p>Search by SpacesCord username or display name.</p><form id="friend-search-form" class="friend-search-form"><input id="friend-search-input" type="search" autocomplete="off" maxlength="32" placeholder="Enter a username" aria-label="Search username" required><button class="section-action" type="submit">Search</button></form><div id="friend-search-results" class="friend-list"></div></div>';
+      return;
+    }
+    if (tab === "pending") {
+      const incoming = requests.filter((item) => item.receiver_id === currentUser.id);
+      const outgoing = requests.filter((item) => item.sender_id === currentUser.id);
+      panel.innerHTML = `<h3 class="friend-list-heading">Incoming — ${incoming.length}</h3><div class="friend-list">${incoming.map((item) => friendRow(users.get(item.sender_id) || {}, `<button class="friend-action accept" data-friend-action="accept" data-request-id="${escapeHtml(item.id)}">Accept</button><button class="friend-action" data-friend-action="decline" data-request-id="${escapeHtml(item.id)}">Decline</button>`)).join("") || '<p class="friend-empty-note">No incoming requests.</p>'}</div><h3 class="friend-list-heading outgoing-heading">Outgoing — ${outgoing.length}</h3><div class="friend-list">${outgoing.map((item) => friendRow(users.get(item.receiver_id) || {}, `<button class="friend-action" data-friend-action="cancel" data-request-id="${escapeHtml(item.id)}">Cancel</button>`)).join("") || '<p class="friend-empty-note">No outgoing requests.</p>'}</div>`;
+      return;
+    }
+    if (tab === "blocked") {
+      const blocked = mockServices.friends.blocked();
+      panel.innerHTML = blocked.map((profile) => friendRow(profile, `<button class="friend-action" data-friend-action="unblock" data-user-id="${escapeHtml(profile.id)}">Unblock</button>`)).join("") || '<div class="friend-empty-note centered">You have not blocked anyone.</div>';
+      return;
+    }
+    let list = mockServices.friends.list();
+    if (tab === "online") list = list.filter((profile) => profile.status === "online");
+    panel.innerHTML = list.map((profile) => friendRow(profile, `<button class="friend-action" data-friend-action="message" data-user-id="${escapeHtml(profile.id)}">Message</button><button class="friend-action danger" data-friend-action="remove" data-user-id="${escapeHtml(profile.id)}">Remove</button><button class="friend-action" data-friend-action="block" data-user-id="${escapeHtml(profile.id)}">Block</button>`)).join("") || `<div class="friend-empty-note centered">${tab === "online" ? "No friends are currently online." : "No friends yet. Use Add Friend to find people."}</div>`;
+    return;
+  }
+
+  if (!supabase) return;
   try {
     if (tab === "add") {
-      panel.innerHTML = '<div class="add-friend-panel"><h2>Add Friend</h2><p>Search by Orbit username or display name.</p><form id="friend-search-form" class="friend-search-form"><input id="friend-search-input" type="search" autocomplete="off" maxlength="32" placeholder="Enter a username" aria-label="Search username" required><button class="section-action" type="submit">Search</button></form><div id="friend-search-results" class="friend-list"></div></div>';
+      panel.innerHTML = '<div class="add-friend-panel"><h2>Add Friend</h2><p>Search by SpacesCord username or display name.</p><form id="friend-search-form" class="friend-search-form"><input id="friend-search-input" type="search" autocomplete="off" maxlength="32" placeholder="Enter a username" aria-label="Search username" required><button class="section-action" type="submit">Search</button></form><div id="friend-search-results" class="friend-list"></div></div>';
       return;
     }
     if (tab === "pending") {
@@ -392,15 +417,43 @@ async function loadFriendsTab(tab = friendsTab) {
   }
 }
 async function searchFriendProfiles(query) {
-  const result=$("#friend-search-results");
-  if(!result || !query.trim()) { if(result) result.innerHTML=""; return; }
-  result.innerHTML='<p class="friends-loading">Searching…</p>';
-  const safe=query.trim().replace(/[,%()\\\\]/g,"");
+  const result = $("#friend-search-results");
+  const term = String(query ?? "").trim();
+  if (!result || !term) { if (result) result.innerHTML = ""; return; }
+  result.innerHTML = '<p class="friends-loading">Searching…</p>';
+
+  if (currentUser?.isMockUser) {
+    const profiles = mockServices.friends.search(term);
+    if (!profiles.length) {
+      result.innerHTML = '<p class="friend-empty-note">No users found. Check the username and try again.</p>';
+      return;
+    }
+    const friends = new Set(mockServices.friends.list().map((profile) => profile.id));
+    const requests = mockServices.friends.requests();
+    const blocked = new Set([
+      ...mockServices.friends.blocked().map((profile) => profile.id),
+      ...mockServices.users.list((profile) => false).map((profile) => profile.id)
+    ]);
+    const rows = profiles.map((profile) => {
+      const sent = requests.some((item) => item.sender_id === currentUser.id && item.receiver_id === profile.id);
+      const received = requests.some((item) => item.sender_id === profile.id && item.receiver_id === currentUser.id);
+      let action = `<button class="friend-action add" data-friend-action="send" data-user-id="${escapeHtml(profile.id)}">Add Friend</button>`;
+      if (friends.has(profile.id)) action = '<span class="friend-state">Friends</span>';
+      else if (blocked.has(profile.id)) action = '<span class="friend-state">Unavailable</span>';
+      else if (sent) action = '<span class="friend-state">Sent</span>';
+      else if (received) action = '<span class="friend-state">Received</span>';
+      return friendRow(profile, action);
+    });
+    result.innerHTML = rows.join("");
+    return;
+  }
+
+  if (!supabase) return;
+  const safe=term.replace(/[,%()\\\\]/g,"");
   const pattern=`%${safe}%`;
   const {data,error}=await supabase.from("profiles").select("id,username,display_name,avatar_url").or(`username.ilike.${pattern},display_name.ilike.${pattern}`).neq("id",currentUser.id).limit(12);
   if(error) { result.innerHTML=`<p class="friend-error">${escapeHtml(error.message)}</p>`; return; }
   if(!data?.length) { result.innerHTML='<p class="friend-empty-note">No users found. Check the username and try again.</p>'; return; }
-  const ids=data.map(p=>p.id);
   const [friendships,requests,blocks]=await Promise.all([
     supabase.from("friendships").select("user_low_id,user_high_id").or(`user_low_id.eq.${currentUser.id},user_high_id.eq.${currentUser.id}`),
     supabase.from("friend_requests").select("sender_id,receiver_id,status").eq("status","pending").or(`sender_id.eq.${currentUser.id},receiver_id.eq.${currentUser.id}`),
@@ -410,7 +463,7 @@ async function searchFriendProfiles(query) {
   const pending=new Map((requests.data||[]).map(r=>[r.sender_id===currentUser.id?r.receiver_id:r.sender_id,r.sender_id===currentUser.id?"Sent":"Received"]));
   const blocked=new Set((blocks.data||[]).map(b=>b.blocker_id===currentUser.id?b.blocked_id:b.blocker_id));
   result.innerHTML=data.map(p=>{
-    let action='<button class="friend-action add" data-friend-action="send" data-user-id="'+p.id+'">Add Friend</button>';
+    let action='<button class="friend-action add" data-friend-action="send" data-user-id="'+escapeHtml(p.id)+'">Add Friend</button>';
     if(isFriend.has(p.id)) action='<span class="friend-state">Friends</span>';
     else if(blocked.has(p.id)) action='<span class="friend-state">Unavailable</span>';
     else if(pending.has(p.id)) action='<span class="friend-state">'+pending.get(p.id)+'</span>';
@@ -418,26 +471,36 @@ async function searchFriendProfiles(query) {
   }).join("");
 }
 async function handleFriendAction(button) {
-  const action=button.dataset.friendAction;
-  const userId=button.dataset.userId;
-  const requestId=button.dataset.requestId;
+  const action = button.dataset.friendAction;
+  const userId = button.dataset.userId;
+  const requestId = button.dataset.requestId;
   if (action === "remove" && !window.confirm("Remove this person from your friends?")) return;
   if (action === "block" && !window.confirm("Block this person? They will be removed from your friends if connected.")) return;
-  button.disabled=true;
+  button.disabled = true;
   setFriendsFeedback("", "pending");
   try {
-    let result;
-    if(action==="send") result=await supabase.rpc("send_friend_request",{target_user:userId});
-    if(action==="accept") result=await supabase.rpc("respond_friend_request",{request_id:requestId,accept_request:true});
-    if(action==="decline") result=await supabase.rpc("respond_friend_request",{request_id:requestId,accept_request:false});
-    if(action==="cancel") result=await supabase.rpc("cancel_friend_request",{request_id:requestId});
-    if(action==="remove") result=await supabase.rpc("remove_friend",{target_user:userId});
-    if(action==="block") result=await supabase.rpc("block_user",{target_user:userId});
-    if(action==="unblock") result=await supabase.rpc("unblock_user",{target_user:userId});
-    if(result?.error) throw result.error;
-    if(action==="send") {
-      button.textContent="Request Sent";
-      button.disabled=true;
+    if (currentUser?.isMockUser) {
+      if (action === "send") mockServices.friends.send(userId);
+      if (action === "accept") mockServices.friends.respond(requestId, true);
+      if (action === "decline") mockServices.friends.respond(requestId, false);
+      if (action === "cancel") mockServices.friends.cancel(requestId);
+      if (action === "remove") mockServices.friends.remove(userId);
+      if (action === "block") mockServices.friends.block(userId);
+      if (action === "unblock") mockServices.friends.unblock(userId);
+    } else {
+      let result;
+      if(action==="send") result=await supabase.rpc("send_friend_request",{target_user:userId});
+      if(action==="accept") result=await supabase.rpc("respond_friend_request",{request_id:requestId,accept_request:true});
+      if(action==="decline") result=await supabase.rpc("respond_friend_request",{request_id:requestId,accept_request:false});
+      if(action==="cancel") result=await supabase.rpc("cancel_friend_request",{request_id:requestId});
+      if(action==="remove") result=await supabase.rpc("remove_friend",{target_user:userId});
+      if(action==="block") result=await supabase.rpc("block_user",{target_user:userId});
+      if(action==="unblock") result=await supabase.rpc("unblock_user",{target_user:userId});
+      if(result?.error) throw result.error;
+    }
+    if (action === "send") {
+      button.textContent = "Request Sent";
+      button.disabled = true;
       button.classList.add("completed");
       setFriendsFeedback("Friend request sent.", "success");
       return;
@@ -445,7 +508,7 @@ async function handleFriendAction(button) {
     setFriendsFeedback("Friend action completed.", "success");
     await loadFriendsTab(friendsTab);
   } catch(error) {
-    button.disabled=false;
+    button.disabled = false;
     setFriendsFeedback(error.message || "That action could not be completed.", "error");
   }
 }
