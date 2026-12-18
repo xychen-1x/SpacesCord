@@ -70,7 +70,7 @@ const seed = {
   blockedUsers: [],
   conversations: [
     { id: "conversation_nova", type: "direct", name: null, participant_ids: ["user_aevryn", "user_nova"], updated_at: "2026-12-18T09:20:00.000Z" },
-    { id: "conversation_group", type: "group", name: "Orbit Explorers", participant_ids: ["user_aevryn", "user_nova", "user_kael"], updated_at: "2026-12-17T15:10:00.000Z" }
+    { id: "conversation_group", type: "group", name: "Orbit Explorers", created_by: "user_aevryn", participant_ids: ["user_aevryn", "user_nova", "user_kael"], updated_at: "2026-12-17T15:10:00.000Z", is_muted: false }
   ],
   messages: [
     { id: "message_nova_1", conversation_id: "conversation_nova", sender_id: "user_nova", content: "Hey! How is the project going?", created_at: "2026-12-18T09:15:00.000Z", edited_at: null, deleted_at: null, reactions: [] },
@@ -288,13 +288,61 @@ export const mockServices = Object.freeze({
   },
   messages: {
     conversations: () => listRecords("conversations", (item) => item.participant_ids.includes(state.currentUserId)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
-    list: (conversationId) => listRecords("messages", (item) => item.conversation_id === conversationId).sort((a, b) => a.created_at.localeCompare(b.created_at)),
-    send: (conversationId, content) => {
+    list: (conversationId) => {
+      const conversation = state.conversations.find((item) => item.id === conversationId);
+      if (!conversation || !conversation.participant_ids.includes(state.currentUserId)) return [];
+      return listRecords("messages", (item) => item.conversation_id === conversationId).sort((a, b) => a.created_at.localeCompare(b.created_at));
+    },
+    direct: (targetUserId) => {
+      if (!state.users.some((user) => user.id === targetUserId) || targetUserId === state.currentUserId) throw new Error("That user is unavailable.");
+      const existing = state.conversations.find((item) => item.type === "direct" && item.participant_ids.includes(state.currentUserId) && item.participant_ids.includes(targetUserId));
+      if (existing) return clone(existing);
+      const now = new Date().toISOString();
+      return createRecord("conversations", { type: "direct", name: null, created_by: state.currentUserId, participant_ids: [state.currentUserId, targetUserId], updated_at: now, is_muted: false });
+    },
+    createGroup: (name, memberIds) => {
+      const title = String(name ?? "").trim();
+      const ids = [...new Set((memberIds || []).filter((id) => id !== state.currentUserId))];
+      if (!title || title.length > 80) throw new Error("Group name must be 1 to 80 characters.");
+      if (!ids.length || ids.length > 19) throw new Error("Choose 1 to 19 friends for this group.");
+      const friends = mockServices.friends.list().map((user) => user.id);
+      if (ids.some((id) => !friends.includes(id))) throw new Error("Only your friends can be added to a group.");
+      return createRecord("conversations", { type: "group", name: title, created_by: state.currentUserId, participant_ids: [state.currentUserId, ...ids], updated_at: new Date().toISOString(), is_muted: false });
+    },
+    addMembers: (conversationId, memberIds) => {
+      const conversation = getRecord("conversations", conversationId);
+      if (!conversation || conversation.type !== "group" || conversation.created_by !== state.currentUserId) throw new Error("Only the group creator can add members.");
+      const additions = [...new Set((memberIds || []).filter((id) => !conversation.participant_ids.includes(id)))];
+      const friends = mockServices.friends.list().map((user) => user.id);
+      if (additions.some((id) => !friends.includes(id))) throw new Error("Only your friends can be added to a group.");
+      if (conversation.participant_ids.length + additions.length > 20) throw new Error("A group can contain up to 20 members.");
+      return updateRecord("conversations", conversationId, { participant_ids: [...conversation.participant_ids, ...additions] });
+    },
+    rename: (conversationId, name) => {
+      const conversation = getRecord("conversations", conversationId);
+      const title = String(name ?? "").trim();
+      if (!conversation || conversation.type !== "group" || conversation.created_by !== state.currentUserId) throw new Error("Only the group creator can rename this group.");
+      if (!title || title.length > 80) throw new Error("Group name must be 1 to 80 characters.");
+      return updateRecord("conversations", conversationId, { name: title });
+    },
+    leave: (conversationId) => {
+      const conversation = getRecord("conversations", conversationId);
+      if (!conversation || conversation.type !== "group" || conversation.created_by === state.currentUserId) throw new Error("The group creator cannot leave this group.");
+      return updateRecord("conversations", conversationId, { participant_ids: conversation.participant_ids.filter((id) => id !== state.currentUserId) });
+    },
+    toggleMute: (conversationId) => {
+      const conversation = getRecord("conversations", conversationId);
+      if (!conversation || !conversation.participant_ids.includes(state.currentUserId)) throw new Error("Conversation is unavailable.");
+      return updateRecord("conversations", conversationId, { is_muted: !conversation.is_muted });
+    },
+    send: (conversationId, content, replyToId = null) => {
       const text = String(content ?? "").trim();
       if (!text) throw new TypeError("Message content cannot be empty.");
-      const message = createRecord("messages", { conversation_id: conversationId, sender_id: state.currentUserId, content: text, created_at: new Date().toISOString(), edited_at: null, deleted_at: null, reactions: [] });
-      const conversation = getRecord("conversations", conversationId);
-      if (conversation) updateRecord("conversations", conversationId, { updated_at: message.created_at });
+      const conversation = state.conversations.find((item) => item.id === conversationId);
+      if (!conversation || !conversation.participant_ids.includes(state.currentUserId)) throw new Error("Conversation is unavailable.");
+      const now = new Date().toISOString();
+      const message = createRecord("messages", { conversation_id: conversationId, sender_id: state.currentUserId, content: text, reply_to_id: replyToId, created_at: now, edited_at: null, deleted_at: null, reactions: [] });
+      updateRecord("conversations", conversationId, { updated_at: now });
       return message;
     }
   },
