@@ -709,6 +709,12 @@ async function checkProfileUsername() {
     status.dataset.state = "success";
     return;
   }
+  if (currentUser?.isMockUser) {
+    const available = !mockServices.users.list((profile) => profile.username === username && profile.id !== currentUser.id).length;
+    status.textContent = available ? "Username is available." : "That username is already taken.";
+    status.dataset.state = available ? "success" : "error";
+    return;
+  }
   status.textContent = "Checking availability…";
   status.dataset.state = "pending";
   const { data, error } = await supabase.rpc("is_username_available", { requested_username: username });
@@ -736,6 +742,15 @@ document.addEventListener("change", async (event) => {
     status.textContent = "Choose a JPG, PNG, WebP, or GIF image up to 5 MB.";
     status.dataset.state = "error";
     event.target.value = "";
+    return;
+  }
+  if (currentUser?.isMockUser) {
+    const avatarUrl = URL.createObjectURL(file);
+    mockServices.users.updateProfile({ avatar_url: avatarUrl });
+    status.textContent = "Avatar updated for this browser session. It will reset when the page is reloaded.";
+    status.dataset.state = "success";
+    await loadAccountProfile();
+    loadSettingsTab("profile");
     return;
   }
   const extension = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" })[file.type];
@@ -796,13 +811,30 @@ document.addEventListener("submit", async (event) => {
       requested_display_name: $("#profile-display-name").value.trim(),
       requested_bio: $("#profile-bio").value.trim()
     };
-    const { error } = await supabase.rpc("update_my_profile", values);
-    button.disabled = false;
-    if (error) {
-      status.textContent = error.message || "Unable to save profile.";
-      status.dataset.state = "error";
-      return;
+    if (currentUser?.isMockUser) {
+      const username = values.requested_username;
+      const duplicate = mockServices.users.list((profile) => profile.username === username && profile.id !== currentUser.id).length > 0;
+      if (!/^[a-z0-9_]{3,20}$/.test(username) || duplicate) {
+        button.disabled = false;
+        status.textContent = duplicate ? "That username is already taken." : "Username must be 3–20 lowercase letters, numbers, or underscores.";
+        status.dataset.state = "error";
+        return;
+      }
+      mockServices.users.updateProfile({
+        username,
+        display_name: values.requested_display_name,
+        bio: values.requested_bio
+      });
+    } else {
+      const { error } = await supabase.rpc("update_my_profile", values);
+      if (error) {
+        button.disabled = false;
+        status.textContent = error.message || "Unable to save profile.";
+        status.dataset.state = "error";
+        return;
+      }
     }
+    button.disabled = false;
     status.textContent = "Profile updated.";
     status.dataset.state = "success";
     await loadAccountProfile();
