@@ -492,9 +492,13 @@ function renderMessages() {
         ? '<button type="button" data-message-action="unpin" data-message-id="' + escapeHtml(message.id) + '">Unpin</button>'
         : '<span class="message-pin-status">Pinned</span>')
       : '<button type="button" data-message-action="pin" data-message-id="' + escapeHtml(message.id) + '">Pin</button>';
-    const actionMarkup = deleted ? '' : currentUser?.isMockUser
-      ? '<div class="message-actions"><button type="button" data-message-action="reply" data-message-id="' + escapeHtml(message.id) + '">Reply</button></div>'
-      : '<div class="message-actions">' +
+    const actionMarkup = deleted ? '' : '<div class="message-actions">' +
+        '<button type="button" data-message-action="reply" data-message-id="' + escapeHtml(message.id) + '">Reply</button>' +
+        '<button type="button" data-message-action="' + (activeBookmarks.has(message.id) ? 'unbookmark' : 'bookmark') + '" data-message-id="' + escapeHtml(message.id) + '">' + (activeBookmarks.has(message.id) ? 'Saved' : 'Save') + '</button>' +
+        pinAction +
+        (mine ? '<button type="button" data-message-action="edit" data-message-id="' + escapeHtml(message.id) + '">Edit</button><button type="button" data-message-action="delete" data-message-id="' + escapeHtml(message.id) + '">Delete</button>' : '') +
+        quickReactions.map((emoji) => '<button class="message-quick-reaction" type="button" data-message-action="react" data-message-id="' + escapeHtml(message.id) + '" data-emoji="' + escapeHtml(emoji) + '" aria-label="React with ' + escapeHtml(emoji) + '">' + escapeHtml(emoji) + '</button>').join('') +
+      '</div>';
         '<button type="button" data-message-action="reply" data-message-id="' + escapeHtml(message.id) + '">Reply</button>' +
         '<button type="button" data-message-action="' + (activeBookmarks.has(message.id) ? 'unbookmark' : 'bookmark') + '" data-message-id="' + escapeHtml(message.id) + '">' + (activeBookmarks.has(message.id) ? 'Saved' : 'Save') + '</button>' +
         pinAction +
@@ -620,11 +624,13 @@ async function loadMessages(conversationId, preserveScroll = false) {
     }
     loadedMessages = mockServices.messages.list(conversationId);
     memberProfiles = new Map(mockServices.users.list().map((user) => [user.id, user]));
+    const messageIds = loadedMessages.map((message) => message.id);
     activeAttachments = [];
-    activeReactions = [];
-    activeBookmarks = new Set();
-    activePins = new Set();
-    activePinOwners = new Map();
+    activeReactions = mockServices.messages.reactions(messageIds);
+    activeBookmarks = new Set(mockServices.messages.bookmarks(messageIds).map((item) => item.message_id));
+    const pins = mockServices.messages.pins(conversationId);
+    activePins = new Set(pins.map((item) => item.message_id));
+    activePinOwners = new Map(pins.map((item) => [item.message_id, item.pinned_by]));
     renderMessages();
     return;
   }
@@ -1084,6 +1090,13 @@ async function loadMessagesSearch(query) {
 }
 
 async function toggleReaction(messageId, emoji) {
+  if (currentUser?.isMockUser) {
+    try {
+      mockServices.messages.toggleReaction(messageId, emoji);
+      await loadMessages(activeConversationId, true);
+    } catch (error) { setComposerFeedback(error.message || 'Could not update reaction.', 'error'); }
+    return;
+  }
   const existing = activeReactions.find((row) =>
     row.message_id === messageId && row.user_id === currentUser.id && row.emoji === emoji
   );
@@ -1100,6 +1113,13 @@ async function toggleReaction(messageId, emoji) {
 }
 
 async function toggleBookmark(messageId, shouldSave) {
+  if (currentUser?.isMockUser) {
+    try {
+      mockServices.messages.toggleBookmark(messageId, shouldSave);
+      await loadMessages(activeConversationId, true);
+    } catch (error) { setComposerFeedback(error.message || 'Bookmark action failed.', 'error'); }
+    return;
+  }
   const query = supabase.from('message_bookmarks');
   const result = shouldSave
     ? await query.insert({ user_id: currentUser.id, message_id: messageId })
@@ -1112,6 +1132,13 @@ async function toggleBookmark(messageId, shouldSave) {
 }
 
 async function togglePin(messageId, shouldPin) {
+  if (currentUser?.isMockUser) {
+    try {
+      mockServices.messages.togglePin(messageId, shouldPin);
+      await loadMessages(activeConversationId, true);
+    } catch (error) { setComposerFeedback(error.message || 'Pin action failed.', 'error'); }
+    return;
+  }
   const result = shouldPin
     ? await supabase.from('conversation_pins').insert({
         conversation_id: activeConversationId, message_id: messageId, pinned_by: currentUser.id
@@ -1135,6 +1162,13 @@ async function editMessage(messageId) {
     setComposerFeedback('A message must contain 1 to 4,000 characters.', 'error');
     return;
   }
+  if (currentUser?.isMockUser) {
+    try {
+      mockServices.messages.edit(messageId, value);
+      await loadMessages(activeConversationId, true);
+    } catch (error) { setComposerFeedback(error.message || 'Message could not be edited.', 'error'); }
+    return;
+  }
   const { error } = await supabase.from('messages')
     .update({ content: value, edited_at: new Date().toISOString() })
     .eq('id', messageId).eq('sender_id', currentUser.id);
@@ -1146,6 +1180,13 @@ async function deleteMessage(messageId) {
   const message = loadedMessages.find((item) => item.id === messageId);
   if (!message || message.sender_id !== currentUser.id) return;
   if (!window.confirm('Delete this message for everyone in the conversation?')) return;
+  if (currentUser?.isMockUser) {
+    try {
+      mockServices.messages.remove(messageId);
+      await loadMessages(activeConversationId, true);
+    } catch (error) { setComposerFeedback(error.message || 'Message could not be deleted.', 'error'); }
+    return;
+  }
   const { data: attachments } = await supabase.from('message_attachments')
     .select('storage_path,id').eq('message_id', messageId);
   const paths = (attachments || []).map((item) => item.storage_path);
