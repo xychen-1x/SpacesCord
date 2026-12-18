@@ -215,13 +215,13 @@ function handleSubmit(event) {
   if (!document.querySelector(".community-app") || !activeUser?.isMockUser) return;
   const form = event.target;
   const id = form.id;
-  const supported = ["community-create-form","community-channel-create-form","community-category-form","community-role-form","community-role-edit-form","community-member-roles-form","community-settings-form","community-message-form"];
+  const supported = ["community-create-form","community-channel-create-form","community-category-form","community-role-form","community-role-edit-form","community-member-roles-form","community-settings-form","community-message-form","community-join-form"];
   if (!supported.includes(id)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   const values = new FormData(form);
   try {
-    if (id === "community-create-form") {
+    if (id === "community-join-form") {\n      notify("Invite-link redemption is not available in local preview mode.", true);\n      return;\n    }\n    if (id === "community-create-form") {
       const name = String(values.get("name") || "").trim();
       if (name.length < 2) throw new Error("Community name must contain at least 2 characters.");
       const community = createRecord("communities", { name, description: String(values.get("description") || "").trim(), owner_id: activeUser.id, visibility: values.get("visibility"), created_at: new Date().toISOString() });
