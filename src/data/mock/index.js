@@ -87,6 +87,12 @@ const seed = {
     { id: "member_arcade_aevryn", community_id: "community_arcade", user_id: "user_aevryn", joined_at: "2026-10-10T12:00:00.000Z" },
     { id: "member_arcade_nova", community_id: "community_arcade", user_id: "user_nova", joined_at: "2026-10-11T12:00:00.000Z" }
   ],
+  categories: [
+    { id: "category_stargazers_community", community_id: "community_stargazers", name: "COMMUNITY", position: 0 },
+    { id: "category_stargazers_discussions", community_id: "community_stargazers", name: "DISCUSSIONS", position: 1 },
+    { id: "category_arcade_community", community_id: "community_arcade", name: "COMMUNITY", position: 0 },
+    { id: "category_arcade_voice", community_id: "community_arcade", name: "VOICE", position: 1 }
+  ],
   channels: [
     { id: "channel_stargazers_general", community_id: "community_stargazers", name: "general", channel_type: "text", category: "COMMUNITY", position: 0 },
     { id: "channel_stargazers_space", community_id: "community_stargazers", name: "deep-space", channel_type: "text", category: "DISCUSSIONS", position: 1 },
@@ -102,6 +108,12 @@ const seed = {
     { id: "role_stargazers_member", community_id: "community_stargazers", name: "Member", color: "#949BA4", position: 0, is_default: true, is_managed: true },
     { id: "role_stargazers_moderator", community_id: "community_stargazers", name: "Moderator", color: "#5865F2", position: 1, is_default: false, is_managed: false },
     { id: "role_arcade_member", community_id: "community_arcade", name: "Member", color: "#949BA4", position: 0, is_default: true, is_managed: true }
+  ],
+  rolePermissions: [
+    { id: "permission_member_read", role_id: "role_stargazers_member", permission_key: "view_channels", is_allowed: true },
+    { id: "permission_member_send", role_id: "role_stargazers_member", permission_key: "send_messages", is_allowed: true },
+    { id: "permission_mod_manage", role_id: "role_stargazers_moderator", permission_key: "manage_messages", is_allowed: true },
+    { id: "permission_mod_roles", role_id: "role_stargazers_moderator", permission_key: "manage_roles", is_allowed: true }
   ],
   memberRoles: [
     { id: "member_role_1", community_id: "community_stargazers", user_id: "user_aevryn", role_id: "role_stargazers_member" },
