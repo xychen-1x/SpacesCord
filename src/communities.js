@@ -1,4 +1,5 @@
 import { supabase } from "./lib/supabase.js";
+import { activateMockCommunitiesView } from "./services/communities.mock.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const escapeHtml = (value = "") => String(value).replace(/[&<>"']/g, (char) => ({
@@ -40,7 +41,9 @@ export function renderCommunitiesView() {
 
 export async function activateCommunitiesView(user) {
   state.user = user || null;
-  if (!state.user || !supabase) return;
+  if (!state.user) return;
+  if (state.user.isMockUser) { await activateMockCommunitiesView(state.user); return; }
+  if (!supabase) return;
   await loadCommunities();
   setupCommunityRealtime();
   const invite = new URLSearchParams(location.search).get("invite");
