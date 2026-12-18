@@ -223,36 +223,41 @@ function notificationCategoryLabel(category) {
 async function loadNotifications(filter = inboxFilter) {
   inboxFilter = filter === "unread" ? "unread" : "all";
   const list = $("#inbox-list");
-  if (!list || !supabase || !currentUser) return;
+  if (!list || !currentUser) return;
   document.querySelectorAll("[data-inbox-filter]").forEach((button) => {
     button.classList.toggle("active", button.dataset.inboxFilter === inboxFilter);
     button.setAttribute("aria-pressed", String(button.dataset.inboxFilter === inboxFilter));
   });
-  list.innerHTML = '<div class="friends-loading">Loading notifications…</div>';
-  const now = new Date().toISOString();
-  let query = supabase
-    .from("notifications")
-    .select("id,category,title,body,data,created_at,read_at")
-    .eq("user_id", currentUser.id)
-    .is("archived_at", null)
-    .or(`expires_at.is.null,expires_at.gt.${now}`)
-    .order("created_at", { ascending: false })
-    .limit(50);
-  if (inboxFilter === "unread") query = query.is("read_at", null);
-  const { data, error } = await query;
-  if (error) {
-    list.innerHTML = '<div class="inbox-empty"><strong>Could not load notifications</strong><p>Check your connection and try again.</p><button class="friend-action" type="button" data-notification-retry>Try again</button></div>';
-    console.error("Notifications load failed:", error);
-    return;
+  let notifications = [];
+  if (currentUser.isMockUser) {
+    notifications = mockServices.notifications.list();
+  } else {
+    if (!supabase) return;
+    list.innerHTML = '<div class="friends-loading">Loading notifications…</div>';
+    const now = new Date().toISOString();
+    let query = supabase.from("notifications")
+      .select("id,category,title,body,data,created_at,read_at")
+      .eq("user_id", currentUser.id).is("archived_at", null)
+      .or(`expires_at.is.null,expires_at.gt.${now}`)
+      .order("created_at", { ascending: false }).limit(50);
+    if (inboxFilter === "unread") query = query.is("read_at", null);
+    const { data, error } = await query;
+    if (error) {
+      list.innerHTML = '<div class="inbox-empty"><strong>Could not load notifications</strong><p>Check your connection and try again.</p><button class="friend-action" type="button" data-notification-retry>Try again</button></div>';
+      console.error("Notifications load failed:", error);
+      return;
+    }
+    notifications = data || [];
   }
-  const notifications = data || [];
+  if (inboxFilter === "unread") notifications = notifications.filter((item) => !item.read_at);
+  notifications = notifications.filter((item) => !item.archived_at).slice().sort((a,b) => new Date(b.created_at)-new Date(a.created_at)).slice(0,50);
   const unreadShown = notifications.some((item) => !item.read_at);
   const markAllButton = $("#mark-all-notifications");
   if (markAllButton) markAllButton.disabled = !unreadShown;
   if (!notifications.length) {
     list.innerHTML = inboxFilter === "unread"
       ? '<div class="inbox-empty"><strong>You are all caught up</strong><p>There are no unread notifications.</p></div>'
-      : '<div class="inbox-empty"><strong>No notifications yet</strong><p>Friend requests and other Orbit activity will appear here.</p></div>';
+      : '<div class="inbox-empty"><strong>No notifications yet</strong><p>Friend requests and other SpacesCord activity will appear here.</p></div>';
     refreshNotificationBadge();
     return;
   }
@@ -262,68 +267,61 @@ async function loadNotifications(filter = inboxFilter) {
     const type = escapeHtml(item.data?.type || "");
     const unread = !item.read_at;
     return `<button class="notification-card${unread ? " is-unread" : ""}" type="button"
-      data-notification-id="${escapeHtml(item.id)}"
-      data-notification-category="${category}"
+      data-notification-id="${escapeHtml(item.id)}" data-notification-category="${category}"
       data-notification-type="${type}" data-conversation-id="${escapeHtml(item.data?.conversation_id || "")}">
       <span class="notification-category-mark" aria-hidden="true">${escapeHtml(label.slice(0,2))}</span>
-      <span class="notification-copy">
-        <span class="notification-card-top"><strong>${escapeHtml(item.title || "Orbit activity")}</strong><span class="notification-category">${escapeHtml(label)}</span></span>
-        <span class="notification-body">${escapeHtml(item.body || "")}</span>
-        <time datetime="${escapeHtml(item.created_at)}">${escapeHtml(formatNotificationDate(item.created_at))}</time>
-      </span>
-      ${unread ? '<span class="notification-unread-dot" aria-label="Unread"></span>' : ""}
-    </button>`;
+      <span class="notification-copy"><span class="notification-card-top"><strong>${escapeHtml(item.title || "SpacesCord activity")}</strong><span class="notification-category">${escapeHtml(label)}</span></span>
+      <span class="notification-body">${escapeHtml(item.body || "")}</span><time datetime="${escapeHtml(item.created_at)}">${escapeHtml(formatNotificationDate(item.created_at))}</time></span>
+      ${unread ? '<span class="notification-unread-dot" aria-label="Unread"></span>' : ""}</button>`;
   }).join("");
   refreshNotificationBadge();
 }
 
 async function openNotification(card) {
-  if (!supabase || !currentUser || !card) return;
+  if (!currentUser || !card) return;
   const id = card.dataset.notificationId;
   const category = card.dataset.notificationCategory;
   const type = card.dataset.notificationType;
-  const { error } = await supabase
-    .from("notifications")
-    .update({ read_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("user_id", currentUser.id)
-    .is("read_at", null);
-  if (error) {
-    const feedback = $("#inbox-feedback");
-    if (feedback) feedback.textContent = "Could not mark this notification as read.";
-    console.error("Notification read update failed:", error);
-    return;
+  if (currentUser.isMockUser) {
+    mockServices.notifications.markRead(id);
+  } else {
+    if (!supabase) return;
+    const { error } = await supabase.from("notifications")
+      .update({ read_at: new Date().toISOString() }).eq("id", id)
+      .eq("user_id", currentUser.id).is("read_at", null);
+    if (error) {
+      const feedback = $("#inbox-feedback");
+      if (feedback) feedback.textContent = "Could not mark this notification as read.";
+      console.error("Notification read update failed:", error);
+      return;
+    }
   }
   refreshNotificationBadge();
-  if (category === "friend" && type === "friend_request") {
-    renderSection("Friends", "pending");
-  } else if (category === "friend") {
-    renderSection("Friends", "all");
-  } else if (category === "invite" || category === "event" || category === "announcement") {
-    renderSection("Communities");
-  } else if (["dm", "mention", "reply", "call"].includes(category)) {
-    renderSection("Messages", null, card.dataset.conversationId || null);
-  } else {
-    loadNotifications(inboxFilter);
-  }
+  if (category === "friend" && type === "friend_request") renderSection("Friends", "pending");
+  else if (category === "friend") renderSection("Friends", "all");
+  else if (["invite","event","announcement"].includes(category)) renderSection("Communities");
+  else if (["dm","mention","reply","call"].includes(category)) renderSection("Messages", null, card.dataset.conversationId || null);
+  else loadNotifications(inboxFilter);
 }
 
 async function markAllNotificationsRead() {
-  if (!supabase || !currentUser) return;
+  if (!currentUser) return;
   const button = $("#mark-all-notifications");
   const feedback = $("#inbox-feedback");
   if (button) button.disabled = true;
-  const { error } = await supabase
-    .from("notifications")
-    .update({ read_at: new Date().toISOString() })
-    .eq("user_id", currentUser.id)
-    .is("read_at", null)
-    .is("archived_at", null);
-  if (error) {
-    if (feedback) feedback.textContent = "Could not mark notifications as read.";
-    if (button) button.disabled = false;
-    console.error("Mark all notifications read failed:", error);
-    return;
+  if (currentUser.isMockUser) {
+    mockServices.notifications.markAllRead();
+  } else {
+    if (!supabase) return;
+    const { error } = await supabase.from("notifications")
+      .update({ read_at: new Date().toISOString() }).eq("user_id", currentUser.id)
+      .is("read_at", null).is("archived_at", null);
+    if (error) {
+      if (feedback) feedback.textContent = "Could not mark notifications as read.";
+      if (button) button.disabled = false;
+      console.error("Mark all notifications read failed:", error);
+      return;
+    }
   }
   if (feedback) feedback.textContent = "All notifications marked as read.";
   await Promise.all([loadNotifications(inboxFilter), refreshNotificationBadge()]);
@@ -571,95 +569,69 @@ function loadSettingsTab(tab = settingsTab) {
 
 async function loadNotificationSettings() {
   const host = $("#notification-settings-controls");
-  if (!host || !supabase || !currentUser) return;
+  if (!host || !currentUser) return;
   host.innerHTML = '<p class="friends-loading">Loading notification preferences…</p>';
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const columns = "user_id,dm_enabled,friend_enabled,mention_enabled,reply_enabled,invite_enabled,call_enabled,event_enabled,announcement_enabled,quiet_hours_enabled,quiet_hours_start,quiet_hours_end,timezone";
-  let { data, error } = await supabase
-    .from("notification_settings")
-    .select(columns)
-    .eq("user_id", currentUser.id)
-    .maybeSingle();
-  if (error) {
-    host.innerHTML = '<p class="settings-message" data-state="error">Could not load notification preferences.</p>';
-    console.error("Notification preferences load failed:", error);
-    return;
-  }
-  if (!data) {
-    const created = await supabase
-      .from("notification_settings")
-      .upsert({
-        user_id: currentUser.id,
-        timezone,
-        quiet_hours_start: "22:00:00",
-        quiet_hours_end: "07:00:00"
-      }, { onConflict: "user_id" })
-      .select(columns)
-      .single();
-    data = created.data;
-    error = created.error;
-  }
-  if (error || !data) {
-    host.innerHTML = '<p class="settings-message" data-state="error">Could not initialize notification preferences.</p>';
-    console.error("Notification preferences initialization failed:", error);
-    return;
+  let data;
+  if (currentUser.isMockUser) {
+    data = mockServices.settings.current();
+  } else {
+    if (!supabase) return;
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const columns = "user_id,dm_enabled,friend_enabled,mention_enabled,reply_enabled,invite_enabled,call_enabled,event_enabled,announcement_enabled,quiet_hours_enabled,quiet_hours_start,quiet_hours_end,timezone";
+    let result = await supabase.from("notification_settings").select(columns).eq("user_id", currentUser.id).maybeSingle();
+    data = result.data;
+    if (result.error) {
+      host.innerHTML = '<p class="settings-message" data-state="error">Could not load notification preferences.</p>';
+      console.error("Notification preferences load failed:", result.error);
+      return;
+    }
+    if (!data) {
+      result = await supabase.from("notification_settings").upsert({
+        user_id: currentUser.id, timezone, quiet_hours_start: "22:00:00", quiet_hours_end: "07:00:00"
+      }, { onConflict: "user_id" }).select(columns).single();
+      data = result.data;
+      if (result.error || !data) {
+        host.innerHTML = '<p class="settings-message" data-state="error">Could not initialize notification preferences.</p>';
+        console.error("Notification preferences initialization failed:", result.error);
+        return;
+      }
+    }
   }
   const rows = [
-    ["dm_enabled", "Direct messages", "Alerts for future direct and group messages."],
-    ["friend_enabled", "Friend activity", "Friend requests and accepted requests."],
-    ["mention_enabled", "Mentions", "When someone mentions you in a community."],
-    ["reply_enabled", "Replies", "When someone replies to your message."],
-    ["invite_enabled", "Community invites", "Invitations to join a community."],
-    ["call_enabled", "Calls", "Incoming voice and video call alerts."],
-    ["event_enabled", "Events", "Community event activity."],
-    ["announcement_enabled", "Announcements", "Community announcements."]
+    ["dm_enabled","Direct messages","Alerts for future direct and group messages."],
+    ["friend_enabled","Friend activity","Friend requests and accepted requests."],
+    ["mention_enabled","Mentions","When someone mentions you in a community."],
+    ["reply_enabled","Replies","When someone replies to your message."],
+    ["invite_enabled","Community invites","Invitations to join a community."],
+    ["call_enabled","Calls","Incoming voice and video call alerts."],
+    ["event_enabled","Events","Community event activity."],
+    ["announcement_enabled","Announcements","Community announcements."]
   ];
-  const preferenceMarkup = rows.map(([key, title, description]) => `
-    <div class="notification-preference-row">
-      <div><strong>${title}</strong><p>${description}</p></div>
-      <label class="notification-toggle" aria-label="${title}">
-        <input type="checkbox" data-notification-setting="${key}" ${data[key] ? "checked" : ""}>
-        <span aria-hidden="true"></span>
-      </label>
-    </div>`).join("");
-  const start = String(data.quiet_hours_start || "22:00:00").slice(0,5);
-  const end = String(data.quiet_hours_end || "07:00:00").slice(0,5);
-  host.innerHTML = `
-    <div class="notification-preferences">
-      ${preferenceMarkup}
-      <div class="notification-preference-row quiet-hours-row">
-        <div><strong>Quiet hours</strong><p>Save a preferred time window for future notification delivery controls.</p></div>
-        <label class="notification-toggle" aria-label="Quiet hours">
-          <input type="checkbox" data-notification-setting="quiet_hours_enabled" ${data.quiet_hours_enabled ? "checked" : ""}>
-          <span aria-hidden="true"></span>
-        </label>
-      </div>
-      <div class="quiet-hours-times">
-        <label>Start <input id="quiet-hours-start" type="time" data-notification-setting="quiet_hours_start" value="${escapeHtml(start)}"></label>
-        <label>End <input id="quiet-hours-end" type="time" data-notification-setting="quiet_hours_end" value="${escapeHtml(end)}"></label>
-      </div>
-      <p id="notification-settings-message" class="settings-message" role="status">Changes are saved automatically.</p>
-      <p class="settings-help">Browser push and email delivery are not active yet. These controls store in-app preferences for the current and upcoming notification systems.</p>
-    </div>`;
+  const preferenceMarkup = rows.map(([key,title,description]) => `
+    <div class="notification-preference-row"><div><strong>${title}</strong><p>${description}</p></div>
+    <label class="notification-toggle" aria-label="${title}"><input type="checkbox" data-notification-setting="${key}" ${data?.[key] ? "checked" : ""}><span aria-hidden="true"></span></label></div>`).join("");
+  const start = String(data?.quiet_hours_start || "22:00:00").slice(0,5);
+  const end = String(data?.quiet_hours_end || "07:00:00").slice(0,5);
+  host.innerHTML = `<div class="notification-preferences">${preferenceMarkup}
+    <div class="notification-preference-row quiet-hours-row"><div><strong>Quiet hours</strong><p>Save a preferred time window for future notification delivery controls.</p></div>
+    <label class="notification-toggle" aria-label="Quiet hours"><input type="checkbox" data-notification-setting="quiet_hours_enabled" ${data?.quiet_hours_enabled ? "checked" : ""}><span aria-hidden="true"></span></label></div>
+    <div class="quiet-hours-times"><label>Start <input id="quiet-hours-start" type="time" data-notification-setting="quiet_hours_start" value="${escapeHtml(start)}"></label>
+    <label>End <input id="quiet-hours-end" type="time" data-notification-setting="quiet_hours_end" value="${escapeHtml(end)}"></label></div>
+    <p id="notification-settings-message" class="settings-message" role="status">Changes are saved automatically.</p>
+    <p class="settings-help">Browser push and email delivery are not active yet. These controls store in-app preferences for the current session in demo mode.</p></div>`;
 }
 
 async function saveNotificationSetting(input) {
-  if (!supabase || !currentUser || !input) return;
+  if (!currentUser || !input) return;
   const key = input.dataset.notificationSetting;
-  const booleanKeys = new Set([
-    "dm_enabled", "friend_enabled", "mention_enabled", "reply_enabled",
-    "invite_enabled", "call_enabled", "event_enabled",
-    "announcement_enabled", "quiet_hours_enabled"
-  ]);
-  const timeKeys = new Set(["quiet_hours_start", "quiet_hours_end"]);
+  const booleanKeys = new Set(["dm_enabled","friend_enabled","mention_enabled","reply_enabled","invite_enabled","call_enabled","event_enabled","announcement_enabled","quiet_hours_enabled"]);
+  const timeKeys = new Set(["quiet_hours_start","quiet_hours_end"]);
   if (!booleanKeys.has(key) && !timeKeys.has(key)) return;
   const status = $("#notification-settings-message");
   const values = {};
   if (timeKeys.has(key)) {
-    const start = $("#quiet-hours-start")?.value || "22:00";
-    const end = $("#quiet-hours-end")?.value || "07:00";
-    values.quiet_hours_start = start + ":00";
-    values.quiet_hours_end = end + ":00";
+    values.quiet_hours_start = ($("#quiet-hours-start")?.value || "22:00") + ":00";
+    values.quiet_hours_end = ($("#quiet-hours-end")?.value || "07:00") + ":00";
   } else {
     values[key] = input.checked;
     if (key === "quiet_hours_enabled") {
@@ -668,27 +640,26 @@ async function saveNotificationSetting(input) {
     }
   }
   input.disabled = true;
-  if (status) {
-    status.textContent = "Saving…";
-    status.dataset.state = "pending";
-  }
-  const { error } = await supabase
-    .from("notification_settings")
-    .update(values)
-    .eq("user_id", currentUser.id);
-  input.disabled = false;
-  if (error) {
-    if (status) {
-      status.textContent = error.message || "Could not save notification preferences.";
-      status.dataset.state = "error";
+  if (status) { status.textContent = "Saving…"; status.dataset.state = "pending"; }
+  if (currentUser.isMockUser) {
+    const saved = mockServices.settings.update(values);
+    if (!saved) {
+      input.disabled = false;
+      if (status) { status.textContent = "Could not save notification preferences."; status.dataset.state = "error"; }
+      return;
     }
-    console.error("Notification preference update failed:", error);
-    return;
+  } else {
+    if (!supabase) { input.disabled = false; return; }
+    const { error } = await supabase.from("notification_settings").update(values).eq("user_id", currentUser.id);
+    if (error) {
+      input.disabled = false;
+      if (status) { status.textContent = error.message || "Could not save notification preferences."; status.dataset.state = "error"; }
+      console.error("Notification preference update failed:", error);
+      return;
+    }
   }
-  if (status) {
-    status.textContent = "Preferences saved.";
-    status.dataset.state = "success";
-  }
+  input.disabled = false;
+  if (status) { status.textContent = "Preferences saved for this session."; status.dataset.state = "success"; }
 }
 
 async function checkProfileUsername() {
